@@ -38,7 +38,8 @@ import {
   placementCommittedThisTurn,
 } from "./swap.js";
 import { createState, resetTurnState, lockDiceSnapshot } from "./state-controller.js";
-import { saveGame, loadGame, clearSavedGame } from "./persistence.js";
+import { loadGame, createGameSaver } from "./persistence.js";
+import { createUndoHistory } from "./undo.js";
 import {
   beginTurn,
   tallyUnrestAndCheckBarricade,
@@ -218,6 +219,13 @@ if (autoplayRequested) {
 const autoplayMuted = autoplayRequested;
 
 const state = createState();
+let rollingInProgress = false;
+let pickedChallengeId = null;
+const undoHistory = createUndoHistory({ getState: () => state, onRecorded: () => updateActionBanner() });
+const gameSaver = createGameSaver({
+  getState: () => state,
+  isBlocked: () => autoplayRequested || state.diceRolling || rollingInProgress,
+});
 
 let controlsReady = false;
 const urlParams = new URLSearchParams(window.location.search);
@@ -526,14 +534,13 @@ let updateManager = null;
 // (which is not saved).
 function isSafeToReload() {
   return (
-    undoStack.length === 0 &&
+    undoHistory.size() === 0 &&
     !rollingInProgress &&
     !state.diceRolling &&
     !state.dice?.length &&
     !state.pendingPlot &&
     !state.activationMode &&
     state.finalScore == null &&
-    // Checked in this order: pickedChallengeId is declared further down, and is initialised by the time the picker opens.
     !(challengePickerEl && !challengePickerEl.hidden && pickedChallengeId !== null)
   );
 }
@@ -599,8 +606,8 @@ async function init() {
         // A save that cannot be restored must not block the app on every reload.
         console.error("Could not resume the saved game:", err);
         Object.assign(state, createState());
-        hasStartedAnyGame = false;
-        clearSavedGame();
+        gameSaver.stop();
+        gameSaver.clear();
       }
     }
     if (!resumed) openChallengePicker();
@@ -940,8 +947,6 @@ async function setupControls() {
 // ============================================================================
 // GAME LOGIC - Turn flow, dice rolling, building, and scoring
 // ============================================================================
-
-let rollingInProgress = false;
 
 // Guided scrolling (see app/scroll-guide.js): tracks the last step we auto-scrolled for so
 // re-renders of the same step don't keep yanking the viewport. Reset whenever a new roll
@@ -2294,7 +2299,7 @@ function markAdvancedBuiltIfNeeded(code) {
 }
 
 function placeBuilding(...args) {
-  return withUndoPoint(() => placeBuildingImpl(...args));
+  return undoHistory.run(() => placeBuildingImpl(...args));
 }
 
 function placeBuildingImpl(r, c, code) {
@@ -2377,7 +2382,7 @@ function placeBuildingImpl(r, c, code) {
 }
 
 function handleSpringhouseTargeting(...args) {
-  return withUndoPoint(() => handleSpringhouseTargetingImpl(...args));
+  return undoHistory.run(() => handleSpringhouseTargetingImpl(...args));
 }
 
 function handleSpringhouseTargetingImpl(r, c) {
@@ -2418,7 +2423,7 @@ function applySpringhouseBoost(target) {
 }
 
 function applySpringhouseTarget(target) {
-  withUndoPoint(
+  undoHistory.run(
     () => {
       state.pendingSpringhouseTarget = null;
       applySpringhouseBoost(target);
@@ -2428,7 +2433,7 @@ function applySpringhouseTarget(target) {
 }
 
 function forfeitCell(...args) {
-  return withUndoPoint(() => forfeitCellImpl(...args));
+  return undoHistory.run(() => forfeitCellImpl(...args));
 }
 
 function forfeitCellImpl(r, c) {
@@ -2520,16 +2525,7 @@ function log(msg) {
 // log() and updateActionBanner()); skipped mid-animation and during autoplay, and the save
 // is dropped once the game has ended.
 function persistGame() {
-  try {
-    if (!hasStartedAnyGame || autoplayRequested || state.diceRolling || rollingInProgress) return;
-    if (state.finalScore != null) {
-      clearSavedGame();
-      return;
-    }
-    saveGame(state);
-  } catch {
-    // ignore (e.g. called before module-level flags are initialised)
-  }
+  gameSaver.persist();
 }
 
 // Tally Unrest for the just-completed turn here, the moment the turn is actually done -
@@ -2671,7 +2667,7 @@ function showBarricadeAlert() {
 // Places the Social Contract forced center-plot building once chosen live on the board
 // (Townhall, or a Guild of the chosen subtype), clears the pending-choice gate, and logs it.
 function placeCenterBuilding(...args) {
-  return withUndoPoint(() => placeCenterBuildingImpl(...args));
+  return undoHistory.run(() => placeCenterBuildingImpl(...args));
 }
 
 function placeCenterBuildingImpl(code, guildType) {
@@ -2704,76 +2700,20 @@ function handleCenterBuildingChoice(code) {
   }
 }
 
-// ---- Undo (in-memory only; never across a dice roll) ----
-const undoStack = [];
-let undoDepth = 0;
-
-function undoFingerprint() {
-  try {
-    return JSON.stringify([
-      state.board,
-      state.populationNodes,
-      state.barricadedNodes,
-      state.workerAllocations,
-      state.populationAvailable,
-    ]);
-  } catch {
-    return null;
-  }
-}
-
-// Runs a committing action; keeps a pre-action snapshot only if the game actually changed.
-// Nested calls (placeBuilding -> handleSpringhouseTargeting, confirmPendingPlot -> ...) share the outermost snapshot.
-function withUndoPoint(fn, { foldIntoPrevious = false } = {}) {
-  if (undoDepth > 0) return fn();
-  // A build's follow-up steps (its population placement, a Springhouse target) belong to the
-  // build: they add no undo step of their own, so one undo takes back the whole build.
-  if (foldIntoPrevious && undoStack.length > 0) return fn();
-  let snapshot;
-  let before = null;
-  try {
-    snapshot = JSON.parse(JSON.stringify(state));
-    snapshot.diceRolling = false;
-    before = undoFingerprint();
-  } catch {
-    snapshot = null;
-  }
-  undoDepth++;
-  try {
-    return fn();
-  } finally {
-    undoDepth--;
-    if (snapshot && undoFingerprint() !== before) {
-      undoStack.push(snapshot);
-      // The banner and bar were rendered while the stack was still empty (e.g. when this
-      // action completed the turn): render them again so the Undo control appears.
-      updateActionBanner();
-    }
-  }
-}
-
+// ---- Undo (in-memory only; never across a dice roll; see undo.js) ----
 // True while the population granted by a just-placed building is still to be placed
 // (as opposed to a barricade placement or an activation-mode selection).
 function isBuildPopulationStep() {
   return (state.pendingPopulation?.remaining || 0) > 0 && !state.pendingBarricade?.active;
 }
 
-// canUndo() for callers that may run before the undo stack is initialised.
-function undoAvailableNow() {
-  try {
-    return canUndo();
-  } catch {
-    return false;
-  }
-}
-
 function clearUndoStack() {
-  undoStack.length = 0;
+  undoHistory.clear();
   updateUndoButton();
 }
 
 function canUndo() {
-  return undoStack.length > 0 && !state.diceRolling && !rollingInProgress && state.finalScore == null;
+  return undoHistory.size() > 0 && !state.diceRolling && !rollingInProgress && state.finalScore == null;
 }
 
 // Single source of truth for the standalone Undo button: shown whenever undo is possible,
@@ -2782,13 +2722,13 @@ function canUndo() {
 function updateUndoButton() {
   if (!undoBtn) return;
   const hasInlineUndo = Boolean(actionBannerEl?.querySelector('.btn-inline-action[data-target="undoBtn"]'));
-  const show = undoAvailableNow() && !hasInlineUndo;
+  const show = canUndo() && !hasInlineUndo;
   (undoBtn.closest(".undo-btn-wrap") || undoBtn).style.display = show ? "inline-flex" : "none";
 }
 
 function undoLastPlacement() {
   if (!canUndo()) return false;
-  const snapshot = undoStack.pop();
+  const snapshot = undoHistory.pop();
   // The fiefdom name is not a placement: keep whatever the player has typed since.
   snapshot.fiefdomName = state.fiefdomName;
   // Log lines the player had not read yet stay unread, minus the ones this undo takes back.
@@ -2803,7 +2743,7 @@ function undoLastPlacement() {
 
 function newGame(challengeId = null) {
   cancelDiceAnimation();
-  hasStartedAnyGame = true;
+  gameSaver.start();
   influenceUiDie = null;
   clearUndoStack();
   hideChallengeOutcomeOverlay();
@@ -2831,7 +2771,7 @@ function newGame(challengeId = null) {
 // Restores a saved game (see persistence.js) instead of opening the challenge picker.
 function resumeGame(saved) {
   if (!saved) return;
-  hasStartedAnyGame = true;
+  gameSaver.start();
   clearUndoStack();
   restoreStateAndRefresh(saved);
   log(t("game.resumed"));
@@ -2891,9 +2831,6 @@ function restoreStateAndRefresh(saved) {
   updateActionBanner();
 }
 
-let pickedChallengeId = null;
-let hasStartedAnyGame = false;
-
 function setupChallengePicker() {
   if (challengeConfirmBtn) {
     challengeConfirmBtn.onclick = () => {
@@ -2930,7 +2867,7 @@ function setupChallengePicker() {
     if (!challengePickerEl || challengePickerEl.hidden) return;
     if (e.key === "ArrowRight") scrollChallengeCarousel(1);
     else if (e.key === "ArrowLeft") scrollChallengeCarousel(-1);
-    else if (e.key === "Escape" && hasStartedAnyGame) closeChallengePicker();
+    else if (e.key === "Escape" && gameSaver.started()) closeChallengePicker();
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && challengeInfoModal && !challengeInfoModal.hidden) closeChallengeInfoModal();
@@ -3105,7 +3042,7 @@ function openChallengePicker() {
   pickedChallengeId = null;
   renderChallengeCards();
   if (challengePickerLocaleSelect) challengePickerLocaleSelect.value = getLocale();
-  if (challengeCancelBtn) challengeCancelBtn.style.display = hasStartedAnyGame ? "inline-block" : "none";
+  if (challengeCancelBtn) challengeCancelBtn.style.display = gameSaver.started() ? "inline-block" : "none";
   challengePickerEl.hidden = false;
   const dialog = challengePickerEl.querySelector(".modal-dialog");
   // Focus the dialog itself rather than a card: the picker opens on page load, and a
@@ -3447,7 +3384,7 @@ function beginPopulationPlacement(r, c, count) {
 }
 
 function onPopulationNodeClick(...args) {
-  return withUndoPoint(() => onPopulationNodeClickImpl(...args), { foldIntoPrevious: isBuildPopulationStep() });
+  return undoHistory.run(() => onPopulationNodeClickImpl(...args), { foldIntoPrevious: isBuildPopulationStep() });
 }
 
 function onPopulationNodeClickImpl(nr, nc) {
@@ -3500,7 +3437,7 @@ function onPopulationNodeClickImpl(nr, nc) {
  * path and confirmPendingPlot() on coarse-pointer devices.
  */
 function doPlacePopulationNode(...args) {
-  return withUndoPoint(() => doPlacePopulationNodeImpl(...args), { foldIntoPrevious: isBuildPopulationStep() });
+  return undoHistory.run(() => doPlacePopulationNodeImpl(...args), { foldIntoPrevious: isBuildPopulationStep() });
 }
 
 function doPlacePopulationNodeImpl(nr, nc) {
@@ -3529,7 +3466,7 @@ function updateActionBanner() {
   updateBannerUI(state, phase, {
     currentScore,
     lockedPairChoice: () => lockedPairChoice(state),
-    canUndo: undoAvailableNow(),
+    canUndo: canUndo(),
   });
   syncPlotConfirmControls();
   syncActionBarState();
@@ -4361,7 +4298,7 @@ function advanceTurnTrack() {
 }
 
 function allocateWorkersFromPop(...args) {
-  return withUndoPoint(() => allocateWorkersFromPopImpl(...args));
+  return undoHistory.run(() => allocateWorkersFromPopImpl(...args));
 }
 
 function allocateWorkersFromPopImpl(popSel, buildingSel) {
@@ -4414,7 +4351,7 @@ function autoForfeitUnfillable(finalize = false) {
         return generateActionMessage(s, ph, {
           currentScore,
           lockedPairChoice: () => lockedPairChoice(state),
-          canUndo: undoAvailableNow(),
+          canUndo: canUndo(),
         });
       },
       renderTurnTrack,
@@ -4431,7 +4368,7 @@ function autoForfeitUnfillable(finalize = false) {
       newGame,
       resumeGame,
       undoLastPlacement,
-      undoStackLength: () => undoStack.length,
+      undoStackLength: () => undoHistory.size(),
       persistGame,
       log,
       updateActionBanner,
