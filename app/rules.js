@@ -35,6 +35,13 @@ export function filterAvailablePairs(pairs, board) {
   });
 }
 
+// True when the 0-based plot (r, c) is one of the 1-based dice pairs, in either order.
+export function plotMatchesPairs(pairs, r, c) {
+  return Boolean(
+    pairs?.some(([a, b]) => (r === a - 1 && c === b - 1) || (r === b - 1 && c === a - 1)),
+  );
+}
+
 function possibleValues(die) {
   if (!die) return [];
   if (die.face === "windrose") return [1, 2, 3, 4, 5];
@@ -212,6 +219,12 @@ export function allocatePopulationToNode(popGrid, row, col, amount, cap = 5) {
   return { placed, grid };
 }
 
+// Workers a placed building still requires after Springhouse reductions (never negative).
+export function requiredWorkers(cell, buildingRules = BUILDING_RULES) {
+  const requirement = buildingRules[cell?.building]?.requirement || 0;
+  return Math.max(0, requirement - Math.max(0, Number(cell?.springBoost) || 0));
+}
+
 export function computeActivationMap(
   board,
   populationNodes,
@@ -228,9 +241,7 @@ export function computeActivationMap(
         activation.set(key(r, c), false);
         continue;
       }
-      const rule = BUILDING_RULES[cell.building];
-      const springBoost = Math.max(0, Number(cell.springBoost) || 0);
-      const req = Math.max(0, rule.requirement - springBoost);
+      const req = requiredWorkers(cell);
       if (req <= 0) {
         activation.set(key(r, c), true);
         continue;

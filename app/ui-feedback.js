@@ -7,7 +7,7 @@
  */
 
 import { actionBannerEl } from "./dom-manager.js";
-import { BUILDING_RULES } from "./rules.js";
+import { requiredWorkers } from "./rules.js";
 import { t, escapeHtml } from "./i18n.js";
 import { isCompactLayout } from "./layout-mode.js";
 
@@ -111,7 +111,7 @@ export function actionMessage(state, currentPhase, options = {}) {
     const anyRemaining = state.board.some((row, r) =>
       row.some((cell, c) => {
         if (!cell.building || cell.forfeited || cell.activationForfeit) return false;
-        const req = Math.max(0, (BUILDING_RULES[cell.building]?.requirement || 0) - (Number(cell.springBoost) || 0));
+        const req = requiredWorkers(cell);
         const filled = Math.max(0, state.workerAllocations?.[r]?.[c] || 0);
         return req > filled;
       }),

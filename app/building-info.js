@@ -14,7 +14,7 @@
  * string used for the `.rf-popover` accessibility description and for tests.
  */
 import { t } from "./i18n.js";
-import { BUILDING_RULES, guildTargetFromLabel } from "./rules.js";
+import { BUILDING_RULES, guildTargetFromLabel, requiredWorkers } from "./rules.js";
 
 /**
  * Builds the structured tooltip content for a building.
@@ -157,7 +157,7 @@ function labourerRows(code, rule, { context, springBoost, filled }) {
     return [{ kind: "labourers", label, value: t("buildingInfo.labourersValue", { req: base }) }];
   }
   const boost = Math.max(0, Number(springBoost) || 0);
-  const req = Math.max(0, base - boost);
+  const req = requiredWorkers({ building: code, springBoost }, { [code]: rule });
   const rows = [
     {
       kind: "labourers",
