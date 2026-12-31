@@ -243,11 +243,8 @@ describe("one save per completed player action (jsdom)", () => {
   });
 
   it("guild choice", async () => {
-    const hooks = await split();
-    const guild = q('#buildingsOverlay .building-hit[data-code="G"]');
-    guild.classList.add("selected");
-    hooks.handleBuildingChoice();
-    hooks.persistGame();
+    const hooks = await split({ numbered: [1, 2], x: [5, 5] });
+    click('#buildingsOverlay .building-hit[data-code="G"]');
     click("#guildsOverlay .guild-hit.available");
     expect(hooks.state.selectedGuildType).toBeTruthy();
     expectSaved();

@@ -24,6 +24,26 @@ export function formatButtonLabelHtml(label, targetId) {
   return `<span class="btn-label-inline">${escapeHtml(label)}</span>`;
 }
 
+/** Target ids of the inline action buttons (see formatButtonLabelHtml) in a banner message. */
+export function inlineActionTargets(html) {
+  return Array.from(String(html ?? "").matchAll(/btn-inline-action" data-target="([^"]*)"/g), (match) => match[1]);
+}
+
+// The message the banner is showing right now, including a flashed hint.
+let shownMessage = "";
+
+export function currentInlineActions() {
+  return inlineActionTargets(shownMessage);
+}
+
+// Ids of inline-action targets the app has hidden (their inline twin is then disabled).
+const hiddenTargets = new Set();
+
+export function setTargetShown(id, shown) {
+  if (shown) hiddenTargets.delete(id);
+  else hiddenTargets.add(id);
+}
+
 /**
  * app.js owns syncActionBarState() (it reads/toggles classes on #actionBar,
  * which this module doesn't have references to) but flashHint() needs to
@@ -45,7 +65,7 @@ export function syncInlineActionButtons() {
   const inlineButtons = actionBannerEl.querySelectorAll(".btn-inline-action");
   inlineButtons.forEach((btn) => {
     const target = document.getElementById(btn.dataset.target);
-    const targetUnavailable = !target || target.disabled || target.style.display === "none";
+    const targetUnavailable = !target || target.disabled || hiddenTargets.has(btn.dataset.target);
     btn.disabled = targetUnavailable;
   });
 }
@@ -89,6 +109,18 @@ export function nonActiveAutoHintText(soloSwapAvailable = false) {
   return soloSwapAvailable ? t("turn.nonActiveWithSwap", { base }) : base;
 }
 
+function pendingPlotBannerText(pending) {
+  const row = pending.r + 1;
+  const col = pending.c + 1;
+  if (pending.kind === "build") {
+    return t("confirm.pendingBuild", { building: t(`buildings.${pending.code}`), row, col });
+  }
+  if (pending.kind === "forfeit") {
+    return t("confirm.pendingForfeit", { row, col });
+  }
+  return t("confirm.pendingPopulation", { row, col });
+}
+
 /**
  * Generate the primary action message for the user
  * currentPhase must be passed in from app.js since it has complex logic
@@ -96,6 +128,8 @@ export function nonActiveAutoHintText(soloSwapAvailable = false) {
 export function actionMessage(state, currentPhase, options = {}) {
   const { currentScore } = options;
 
+  // A placement awaiting Confirm takes priority over any override.
+  if (state.pendingPlot) return pendingPlotBannerText(state.pendingPlot);
   if (state.bannerOverride) return state.bannerOverride;
   const phase = currentPhase;
 
@@ -224,6 +258,7 @@ if (typeof window !== "undefined") {
  * the flex gap would add stray spaces before punctuation.
  */
 function renderBannerContent(text) {
+  shownMessage = text || "";
   const inner = document.createElement("span");
   inner.className = "action-banner-text";
   if (text && text.includes("<")) {
@@ -246,8 +281,8 @@ export function updateActionBanner(state, currentPhase, options = {}) {
     flashHintText = null;
   }
   const newText = actionMessage(state, currentPhase, options);
-  const prevText = actionBannerEl.dataset.msg || "";
-  const changed = prevText !== newText;
+  const changed = bannerMessage !== newText;
+  bannerMessage = newText;
   actionBannerEl.dataset.msg = newText;
   renderBannerContent(newText);
   if (changed) {
@@ -260,6 +295,8 @@ export function updateActionBanner(state, currentPhase, options = {}) {
   fitActionBanner();
 }
 
+// The last phase prompt rendered; a flashed hint restores it.
+let bannerMessage = "";
 let flashHintTimer = null;
 let flashHintText = null;
 
@@ -272,7 +309,7 @@ export function flashHint(text) {
   if (!actionBannerEl || !text) return;
   if (flashHintTimer) clearTimeout(flashHintTimer);
   flashHintText = text;
-  const restoreText = actionBannerEl.dataset.msg || "";
+  const restoreText = bannerMessage;
   renderBannerContent(text);
   actionBannerEl.classList.remove("bump");
   void actionBannerEl.offsetWidth; // restart animation

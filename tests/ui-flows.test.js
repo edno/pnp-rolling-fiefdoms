@@ -869,13 +869,14 @@ describe("plot confirm step (jsdom)", () => {
       await flushMicrotasks();
       expect(hooks.state.pendingPlot).toBeTruthy();
       // The confirm prompt took over the banner...
-      expect(hooks.state.bannerOverride).not.toBe("CUSTOM OVERRIDE");
+      expect(document.getElementById("actionBanner").textContent).not.toBe("CUSTOM OVERRIDE");
 
       hooks.cancelPendingPlot();
       await flushMicrotasks();
 
       // ...but cancelling restores the override that was showing before it.
       expect(hooks.state.bannerOverride).toBe("CUSTOM OVERRIDE");
+      expect(document.getElementById("actionBanner").textContent).toBe("CUSTOM OVERRIDE");
     } finally {
       setConfirmStepOverride(null);
     }
@@ -1887,8 +1888,10 @@ describe("syncActionBarState (jsdom) - JS-managed action-bar/aux classes", () =>
       addEventListener: () => {},
       removeEventListener: () => {},
     });
-    const picker = document.getElementById("buildingPicker");
-    picker.hidden = false;
+    hooks.state.dice = [1, 2, 1, 2].map((face, i) => ({ label: ["N1", "N2", "B1", "B2"][i], face, resolved: face }));
+    hooks.state.locationSelection = [0, 1];
+    hooks.state.rollAvailable = false;
+    hooks.updateDiceAssignments();
 
     syncActionBarState();
 
@@ -1950,16 +1953,13 @@ describe("syncActionBarState (jsdom) - JS-managed action-bar/aux classes", () =>
     await setupApp({ enableHooks: true });
     const hooks = window.__rfTestHooks;
     const actionBar = document.getElementById("actionBar");
-    const actionBanner = document.getElementById("actionBanner");
-
-    actionBanner.innerHTML =
-      '<button class="btn-inline-action" data-target="finishActivation">Finish</button>';
-    hooks.syncActionBarState();
+    hooks.state.activationMode = true;
+    hooks.updateActionBanner();
     expect(actionBar.classList.contains("has-inline-finish")).toBe(true);
     expect(actionBar.classList.contains("has-inline-roll")).toBe(false);
 
-    actionBanner.innerHTML = '<button class="btn-inline-action" data-target="rollBtn">Roll</button>';
-    hooks.syncActionBarState();
+    hooks.state.activationMode = false;
+    hooks.updateActionBanner();
     expect(actionBar.classList.contains("has-inline-roll")).toBe(true);
     expect(actionBar.classList.contains("has-inline-finish")).toBe(false);
   });
@@ -2648,5 +2648,131 @@ describe("dice roll animation timers (jsdom)", () => {
     vi.advanceTimersByTime(START_DELAY);
     expect(state.diceRolling).toBe(false);
     expect(rolling()).toBe(false);
+  });
+});
+
+describe("sheet and picker share one choice path (jsdom)", () => {
+  const sheet = (code) => document.querySelector(`.building-hit[data-code="${code}"], .guild-hit[data-code="${code}"]`);
+  const pick = (code) => document.querySelector(`.building-pick[data-code="${code}"]`);
+
+  async function paired() {
+    await setupApp({ enableHooks: true });
+    const hooks = window.__rfTestHooks;
+    window.matchMedia = (query) => ({
+      matches: query.includes("max-width: 1100px"),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    hooks.state.dice = [1, 2, 5, 5].map((face, i) => ({ label: ["N1", "N2", "B1", "B2"][i], face, resolved: face }));
+    hooks.state.locationSelection = [0, 1];
+    hooks.state.rollAvailable = false;
+    hooks.state.board = createEmptyBoard();
+    hooks.state.populationNodes = Array.from({ length: 4 }, () => Array(4).fill(0));
+    hooks.updateDiceAssignments();
+    await flushMicrotasks();
+    return hooks;
+  }
+
+  async function chooseVia(control) {
+    const hooks = await paired();
+    control("G").click();
+    control("GF").click();
+    await flushMicrotasks();
+    const marks = (el) => [el.classList.contains("selected"), el.getAttribute("aria-pressed")];
+    return {
+      buildChoice: hooks.state.buildChoice,
+      guild: hooks.state.selectedGuildType,
+      marks: ["G", "GF"].flatMap((code) => [marks(sheet(code)), marks(pick(code))]),
+      banner: document.getElementById("actionBanner").textContent,
+    };
+  }
+
+  it("gives the same state for the same choice", async () => {
+    const viaSheet = await chooseVia(sheet);
+    const viaPicker = await chooseVia(pick);
+    expect(viaPicker).toEqual(viaSheet);
+    expect(viaSheet.guild).toBe("GF");
+  });
+
+  it("refuses an unavailable choice from the sheet, and the picker does not offer it", async () => {
+    const hooks = await paired();
+    const disabled = Array.from(document.querySelectorAll(".building-hit.disabled"));
+    expect(disabled.length).toBeGreaterThan(0);
+    disabled.forEach((el) => {
+      el.click();
+      expect(pick(el.dataset.code)).toBeNull();
+    });
+    expect(hooks.state.buildChoice).toBeNull();
+  });
+
+  it("refuses a choice from either control once the dice are locked", async () => {
+    const hooks = await paired();
+    hooks.state.diceLocked = true;
+    sheet("G").click();
+    pick("G").click();
+    expect(hooks.state.buildChoice).toBeNull();
+    expect(sheet("G").classList.contains("selected")).toBe(false);
+  });
+
+  it("saves once for a picker choice, as for a sheet choice", async () => {
+    const writes = async (control) => {
+      await paired();
+      const spy = vi.spyOn(Storage.prototype, "setItem");
+      control("G").click();
+      const count = spy.mock.calls.filter(([key]) => key === "rf-game-v1").length;
+      spy.mockRestore();
+      return count;
+    };
+    expect(await writes(pick)).toBe(1);
+    expect(await writes(sheet)).toBe(1);
+  });
+});
+
+describe("pending plot prompt is derived from state (jsdom)", () => {
+  const banner = () => document.getElementById("actionBanner").textContent;
+  const confirmShown = () => document.getElementById("confirmPlotBtn").style.display !== "none";
+
+  afterEach(async () => {
+    (await import("../app/confirm-step.js")).setConfirmStepOverride(null);
+  });
+
+  // Pestilence roll on touch: the plot is tapped while the roll animation message is the override.
+  async function pendDuringRoll() {
+    await setupApp({ enableHooks: true, numbered: [3, 3], x: ["X", "X"] });
+    const hooks = window.__rfTestHooks;
+    (await import("../app/confirm-step.js")).setConfirmStepOverride(true);
+    hooks.newGame();
+    clickRoll();
+    expect(hooks.state.diceRolling).toBe(true);
+    const before = banner();
+    document.querySelector('.cell[data-row="0"][data-col="0"]').click();
+    expect(hooks.state.pendingPlot).toMatchObject({ kind: "forfeit" });
+    const pending = banner();
+    expect(pending).not.toBe(before);
+    expect(confirmShown()).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(banner()).toBe(pending);
+    return { hooks, before, pending };
+  }
+
+  it("disappears on cancel without a stale banner", async () => {
+    const { hooks, before, pending } = await pendDuringRoll();
+    hooks.cancelPendingPlot();
+    expect(banner()).not.toBe(pending);
+    expect(banner()).toBe(before);
+    expect(confirmShown()).toBe(false);
+  });
+
+  it("disappears on confirm and stays gone after undo", async () => {
+    const { hooks, before, pending } = await pendDuringRoll();
+    hooks.confirmPendingPlot();
+    expect(hooks.state.board[0][0].forfeited).toBe(true);
+    expect(banner()).not.toBe(pending);
+    expect(confirmShown()).toBe(false);
+    hooks.undoLastPlacement();
+    expect(hooks.state.board[0][0].forfeited).toBeFalsy();
+    expect(banner()).not.toBe(pending);
+    expect(banner()).toBe(before);
+    expect(confirmShown()).toBe(false);
   });
 });
