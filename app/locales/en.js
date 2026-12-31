@@ -141,7 +141,7 @@ export default {
       "Sum both dice for a bigger building, or Split one die to build and the other to add Population to an adjacent square.",
     howToPlaySoloLabel: "Solo play",
     howToPlaySoloText:
-      "Turns alternate between Regent and Fate, starting with the Regent. On a Regent turn, you pair the dice yourself. On a Fate turn, the dice pair themselves: the two Wind Rose dice together and the two Event dice together. You can still swap which pair is the Location when the roll allows it.",
+      "Turns alternate between Regent and Fate, starting with the Regent. On a Regent turn, you roll and pair the dice yourself, as above. On a Fate turn, you still roll, but the pairs are set for you: the two blue Wind Rose dice together and the two cream Event dice together. If no Wind Rose or X shows, you can swap which pair is the Location.",
     howToPlayOutro:
       "When every plot is filled, assign labourers to activate your buildings and tally Reputation Points to see whose fiefdom prospers most.",
     howToPlayDiagramAlt:
