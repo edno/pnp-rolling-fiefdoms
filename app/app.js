@@ -26,6 +26,8 @@ import {
   guildTargetFromLabel,
   shouldRerollDoubleWindrose,
   adjacentCells,
+  requiredWorkers,
+  plotMatchesPairs,
 } from "./rules.js";
 import {
   computeSwapChoice,
@@ -1849,10 +1851,7 @@ function renderBoard() {
         if (state.activationMode && state.activationSelection.building?.[0] === r && state.activationSelection.building?.[1] === c) {
           cell.classList.add("selected-building");
         }
-        const req = Math.max(
-          0,
-          (BUILDING_RULES[data.building]?.requirement || 0) - (Number(data.springBoost) || 0),
-        );
+        const req = requiredWorkers(data);
         const filled = Math.max(0, state.workerAllocations?.[r]?.[c] || 0);
         {
           const tooltipOptions = {
@@ -1996,14 +1995,7 @@ function onCellClick(r, c) {
     log(t("location.selectTwoDice"));
     return;
   }
-  const matches = locPairs.some(([a, b]) => {
-    const r1 = a - 1;
-    const c1 = b - 1;
-    const r2 = b - 1;
-    const c2 = a - 1;
-    return (r === r1 && c === c1) || (r === r2 && c === c2);
-  });
-  if (!matches) {
+  if (!plotMatchesPairs(locPairs, r, c)) {
     log(t("location.cellMismatch"));
     return;
   }
@@ -2191,10 +2183,7 @@ function highlightLocationsCore() {
         const r = parseInt(cell.dataset.row, 10);
         const c = parseInt(cell.dataset.col, 10);
         const data = state.board[r][c];
-        const req = Math.max(
-          0,
-          (BUILDING_RULES[data.building]?.requirement || 0) - (Number(data.springBoost) || 0),
-        );
+        const req = requiredWorkers(data);
         const filled = Math.max(0, state.workerAllocations?.[r]?.[c] || 0);
         const canSelect =
           data.building && !data.forfeited && !data.activationForfeit && req > filled && (selPop
@@ -2289,14 +2278,7 @@ function highlightLocationsCore() {
     const r = parseInt(cell.dataset.row, 10);
     const c = parseInt(cell.dataset.col, 10);
     const data = state.board[r][c];
-    const match = locPairs.some(([a, b]) => {
-      const r1 = a - 1;
-      const c1 = b - 1;
-      const r2 = b - 1;
-      const c2 = a - 1;
-      return (r === r1 && c === c1) || (r === r2 && c === c2);
-    });
-    if (match && !data.building && !data.forfeited) {
+    if (plotMatchesPairs(locPairs, r, c) && !data.building && !data.forfeited) {
       cell.classList.add("highlight");
       cell.appendChild(createOctagon());
     } else {
@@ -2402,11 +2384,7 @@ function handleSpringhouseTargetingImpl(r, c) {
   const options = adjacentCells(state.board, r, c).filter(([rr, cc]) => {
     const target = state.board[rr][cc];
     if (!target.building || target.forfeited) return false;
-    const rule = BUILDING_RULES[target.building];
-    if (!rule) return false;
-    const currentBoost = Number(target.springBoost) || 0;
-    const remainingReq = Math.max(0, rule.requirement - currentBoost);
-    return remainingReq > 0;
+    return requiredWorkers(target) > 0;
   });
   if (!options.length) {
     log(t("springhouse.noAdjacentBuildings"));

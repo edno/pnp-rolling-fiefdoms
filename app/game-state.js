@@ -8,7 +8,7 @@ import {
   earnedInfluenceFromPopulation,
 } from "./influence.js";
 import { t } from "./i18n.js";
-import { calcVagrants } from "./rules.js";
+import { calcVagrants, requiredWorkers } from "./rules.js";
 
 const WINDROSE_FACE = "windrose";
 
@@ -780,7 +780,7 @@ export function allocateWorker(state, popSel, buildingSel, { nodesForCell, build
   if (available <= 0) return { updated: false, message: t("population.noAvailableNode") };
   const adj = nodesForCell(br, bc).some(([nr, nc]) => nr === pr && nc === pc);
   if (!adj) return { updated: false, message: t("activation.mustBeAdjacent") };
-  const req = Math.max(0, (buildingRules[cell.building]?.requirement || 0) - Math.max(0, Number(cell.springBoost) || 0));
+  const req = requiredWorkers(cell, buildingRules);
   const filled = Math.max(0, state.workerAllocations?.[br]?.[bc] || 0);
   const remaining = Math.max(0, req - filled);
   if (remaining <= 0) return { updated: false, message: t("activation.buildingAlreadyFilled") };
@@ -805,8 +805,7 @@ export function autoForfeitUnfillableState(state, { nodesForCell, buildingRules,
     for (let c = 0; c < cols; c++) {
       const cell = state.board[r][c];
       if (!cell.building || cell.forfeited) continue;
-      const rule = buildingRules[cell.building];
-      const req = Math.max(0, rule?.requirement || 0) - Math.max(0, Number(cell.springBoost) || 0);
+      const req = requiredWorkers(cell, buildingRules);
       if (req <= 0) {
         delete cell.activationForfeit;
         continue;

@@ -13,6 +13,8 @@ import {
   allocatePopulationToNode,
   BUILDING_RULES,
   guildTargetFromLabel,
+  requiredWorkers,
+  plotMatchesPairs,
 } from "../app/rules.js";
 
 const buildings = {
@@ -1155,5 +1157,65 @@ describe("adjacentCells", () => {
     const cells = adjacentCells(board, 2, 2);
     expect(cells).toEqual(expect.arrayContaining([[1, 2], [3, 2], [2, 1], [2, 3]]));
     expect(cells).not.toContainEqual([1, 1]);
+  });
+});
+
+describe("requiredWorkers", () => {
+  const codes = Object.keys(BUILDING_RULES);
+
+  it("returns the base requirement of every building without a boost", () => {
+    codes.forEach((building) => {
+      expect(requiredWorkers({ building })).toBe(BUILDING_RULES[building].requirement);
+    });
+  });
+
+  it("reduces the requirement by the Springhouse boost, never below 0", () => {
+    codes.forEach((building) => {
+      const base = BUILDING_RULES[building].requirement;
+      expect(requiredWorkers({ building, springBoost: 1 })).toBe(Math.max(0, base - 1));
+      expect(requiredWorkers({ building, springBoost: base + 1 })).toBe(0);
+    });
+  });
+
+  it("treats an invalid or negative boost as 0 and accepts a numeric string", () => {
+    [undefined, null, NaN, "abc", -2].forEach((springBoost) => {
+      expect(requiredWorkers({ building: "T", springBoost })).toBe(4);
+    });
+    expect(requiredWorkers({ building: "T", springBoost: "1" })).toBe(3);
+  });
+
+  it("returns 0 for a missing cell, building or rule", () => {
+    [undefined, null, {}, { building: null, springBoost: -1 }, { building: "?" }].forEach((cell) => {
+      expect(requiredWorkers(cell)).toBe(0);
+    });
+    expect(requiredWorkers({ building: "T" }, {})).toBe(0);
+  });
+
+  it("ignores forfeit flags, which callers check themselves", () => {
+    expect(requiredWorkers({ building: "F", forfeited: true, activationForfeit: true })).toBe(2);
+    expect(requiredWorkers({ building: null, forfeited: true })).toBe(0);
+  });
+
+  it("uses the injected building rules", () => {
+    expect(requiredWorkers({ building: "F", springBoost: 1 }, { F: { requirement: 5 } })).toBe(4);
+  });
+});
+
+describe("plotMatchesPairs", () => {
+  it("matches a pair in either order", () => {
+    expect(plotMatchesPairs([[2, 4]], 1, 3)).toBe(true);
+    expect(plotMatchesPairs([[2, 4]], 3, 1)).toBe(true);
+  });
+
+  it("matches doubles only on the diagonal", () => {
+    expect(plotMatchesPairs([[3, 3]], 2, 2)).toBe(true);
+    expect(plotMatchesPairs([[3, 3]], 2, 3)).toBe(false);
+  });
+
+  it("returns false when no pair matches or there are no pairs", () => {
+    expect(plotMatchesPairs([[1, 2], [4, 5]], 2, 2)).toBe(false);
+    expect(plotMatchesPairs([], 0, 0)).toBe(false);
+    expect(plotMatchesPairs(null, 0, 0)).toBe(false);
+    expect(plotMatchesPairs(undefined, 0, 0)).toBe(false);
   });
 });
