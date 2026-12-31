@@ -15,7 +15,6 @@
   --text: #2c2c2c;
   --muted: #7a7a7a;
   --danger: #c0392b;
-  --grid: #cfd4d8;
   --ink: #000794;
   --footer-height: 76px;
   --success: #1e8449;
@@ -1328,11 +1327,6 @@ main {
   font-weight: 700;
 }
 
-.panel-title-with-action {
-  justify-content: flex-start;
-  gap: 20px;
-}
-
 .icon-btn {
   border: none;
   background: var(--accent);
@@ -1556,12 +1550,6 @@ button:disabled {
   display: none !important;
 }
 
-.link-btn {
-  background: transparent;
-  color: var(--accent);
-  border: 1px solid var(--border);
-}
-
 
 .field {
   display: flex;
@@ -1749,13 +1737,6 @@ select {
   font-family: "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
-.controls-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
 .die-badge {
   display: inline-flex;
   align-items: center;
@@ -1914,10 +1895,6 @@ select {
   fill: var(--die-pip-color, #f0ebd8);
 }
 
-.die-x line {
-  stroke: ivory;
-}
-
 .die-icon {
   filter: drop-shadow(0 0 0 #f0ebd8);
 }
@@ -1995,25 +1972,6 @@ select {
   perspective: 480px;
 }
 
-.die-pips {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
-  width: 70%;
-  height: 70%;
-  gap: 2px;
-}
-
-.die-forfeit-icon {
-  width: 20px;
-  height: 20px;
-}
-
-.die-windrose-icon {
-  width: 26px;
-  height: 26px;
-}
-
 .pip {
   width: 8px;
   height: 8px;
@@ -2057,13 +2015,6 @@ select {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.die-no-pip {
-  font-weight: 800;
-  font-size: 18px;
-  color: var(--die-pip-color);
-  font-family: "Lobster Two", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 .die-face-label {
@@ -3452,10 +3403,6 @@ button.has-popover:not(:disabled) {
   .icon-btn-disabled:hover {
     background: var(--muted);
     filter: none;
-  }
-
-  .link-btn:hover:not(:disabled) {
-    background: rgba(0, 0, 0, 0.05);
   }
 
   .guild-hit.available:hover,

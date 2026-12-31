@@ -113,11 +113,6 @@ export async function tryAlternateLocationPair(h) {
   return false;
 }
 
-export function isTouchMode() {
-  const visiblePicker = Array.from(document.querySelectorAll(".building-pick")).some(isElementVisible);
-  return visiblePicker || window.matchMedia("(pointer: coarse)").matches;
-}
-
 export function buildingPickerVisible() {
   return Array.from(document.querySelectorAll(".building-pick")).some(isElementVisible);
 }

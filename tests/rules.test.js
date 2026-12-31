@@ -1,8 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   uniqueLocationPairs,
-  computeBuildDice,
-  buildingOptions,
   buildingOptionsFromDice,
   calcVagrants,
   computeScore,
@@ -13,7 +11,6 @@ import {
   shouldRerollDoubleWindrose,
   adjacentCells,
   allocatePopulationToNode,
-  availableLocationPairs,
   BUILDING_RULES,
   guildTargetFromLabel,
 } from "../app/rules.js";
@@ -68,29 +65,20 @@ describe("uniqueLocationPairs", () => {
   });
 });
 
-describe("computeBuildDice", () => {
-  it("removes location dice and keeps rest", () => {
-    const dice = [{ resolved: 4 }, { resolved: 2 }, { resolved: 5 }, { resolved: null }];
-    const { buildDice } = computeBuildDice([4, 2], dice);
-    expect(buildDice.map((d) => d.resolved)).toEqual(expect.arrayContaining([5]));
-  });
-
-});
-
-describe("buildingOptions", () => {
+describe("buildingOptionsFromDice", () => {
   it("includes die and sum options", () => {
-    const opts = buildingOptions([4, 1], buildings);
+    const opts = buildingOptionsFromDice([{ resolved: 4 }, { resolved: 1 }], buildings);
     expect(opts.find((o) => o.code === "W")).toBeTruthy(); // die 4
     expect(opts.find((o) => o.code === "C")).toBeTruthy(); // die 1
     expect(opts.find((o) => o.code === "M")).toBeTruthy(); // sum 5 -> Market
   });
 
   it("emits sum-based Springhouse, Almshouse, Guild options", () => {
-    const springOpts = buildingOptions([1, 5], buildings);
+    const springOpts = buildingOptionsFromDice([{ resolved: 1 }, { resolved: 5 }], buildings);
     expect(springOpts.find((o) => o.code === "S")).toBeTruthy(); // sum 6
-    const almOpts = buildingOptions([4, 5], buildings);
+    const almOpts = buildingOptionsFromDice([{ resolved: 4 }, { resolved: 5 }], buildings);
     expect(almOpts.find((o) => o.code === "A")).toBeTruthy(); // sum 9
-    const guildOpts = buildingOptions([5, 5], buildings);
+    const guildOpts = buildingOptionsFromDice([{ resolved: 5 }, { resolved: 5 }], buildings);
     expect(guildOpts.find((o) => o.code === "G")).toBeTruthy(); // sum 10
   });
 
@@ -537,7 +525,7 @@ describe("build pairing with flexible dice", () => {
       { face: 4, resolved: 4, choices: [], label: "X1" },
       { face: 5, resolved: 5, choices: [], label: "X2" },
     ];
-    const { buildDice } = computeBuildDice([2, 4], dice);
+    const buildDice = [dice[0], dice[3]]; // N2 and X1 form the location pair [2, 4]
     const faces = buildDice.map((d) => d.face);
     expect(faces).toContain("windrose"); // windrose remains flexible for build if left out of location
     const opts = buildingOptionsFromDice(buildDice, buildings);
@@ -547,7 +535,7 @@ describe("build pairing with flexible dice", () => {
   });
 });
 
-describe("available location pairs helper", () => {
+describe("available location pairs", () => {
   const emptyBoard = () =>
     Array.from({ length: 5 }, () =>
       Array.from({ length: 5 }, () => ({ building: null, forfeited: false, springBoost: 0 })),
@@ -560,7 +548,7 @@ describe("available location pairs helper", () => {
       { label: "X1", face: 4, resolved: 4, choices: [] },
       { label: "X2", face: 2, resolved: 2, choices: [] },
     ];
-    const pairs = availableLocationPairs(dice, emptyBoard());
+    const pairs = filterAvailablePairs(uniqueLocationPairs(dice), emptyBoard());
     expect(pairs.length).toBeGreaterThan(0);
   });
 
@@ -574,7 +562,7 @@ describe("available location pairs helper", () => {
       { label: "X1", face: 3, resolved: 3, choices: [] },
       { label: "X2", face: 4, resolved: 4, choices: [] },
     ];
-    const pairs = availableLocationPairs(dice, fullBoard);
+    const pairs = filterAvailablePairs(uniqueLocationPairs(dice), fullBoard);
     expect(pairs.length).toBe(0);
   });
 
@@ -588,7 +576,7 @@ describe("available location pairs helper", () => {
       { label: "X1", face: "X", resolved: null, choices: [] },
       { label: "X2", face: "X", resolved: null, choices: [] },
     ];
-    const pairs = availableLocationPairs(dice, board);
+    const pairs = filterAvailablePairs(uniqueLocationPairs(dice), board);
     expect(pairs).toEqual([]);
   });
 });
