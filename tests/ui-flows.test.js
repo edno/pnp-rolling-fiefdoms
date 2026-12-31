@@ -84,6 +84,7 @@ const baseHtml = `
   <input id="fiefdomInput" />
   <div id="buildingsOverlay"></div>
   <div id="guildsOverlay"></div>
+  <div id="challengeOutcomeOverlay" hidden><p id="challengeOutcomeText"></p></div>
 `;
 
 const challengePickerHtml = `
@@ -2459,5 +2460,29 @@ describe("undo last placement (jsdom)", () => {
     hooks.undoLastPlacement();
     const saved = JSON.parse(window.localStorage.getItem("rf-game-v1"));
     expect(saved.state.board[0][0].building).toBeFalsy();
+  });
+});
+
+describe("challenge name in the log (jsdom)", () => {
+  async function startFoundations() {
+    await setupApp({ enableHooks: true });
+    const hooks = window.__rfTestHooks;
+    hooks.newGame("foundations");
+    return hooks;
+  }
+
+  it("logs the plain challenge name when a challenge starts", async () => {
+    const hooks = await startFoundations();
+    expect(latestLogs()).toContain("I. Foundations");
+    expect(hooks.state.log.some((line) => line.includes("<"))).toBe(false);
+  });
+
+  it("logs the outcome without markup while the overlay keeps the styled numeral", async () => {
+    const hooks = await startFoundations();
+    hooks.state.activationMode = true;
+    document.getElementById("finishActivation").click();
+    expect(latestLogs().some((line) => line.includes("I. Foundations") && line !== "I. Foundations")).toBe(true);
+    expect(hooks.state.log.some((line) => line.includes("<"))).toBe(false);
+    expect(document.querySelector("#challengeOutcomeText .challenge-roman-numeral")?.textContent).toBe("I");
   });
 });

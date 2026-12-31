@@ -682,7 +682,7 @@ function resetState(challengeId = null) {
   updateTurnStatusChip();
   log(t("game.started"));
   if (challenge) {
-    log(formatChallengeNameHtml(t(challenge.nameKey)));
+    log(t(challenge.nameKey));
   }
   if (state.influenceBonus > 0) {
     log(
@@ -2641,13 +2641,13 @@ function logChallengeOutcome(scoreResult) {
   const challenge = activeChallenge();
   if (!challenge) return;
   const outcome = challenge.victory(scoreResult, state);
-  const name = formatChallengeNameHtml(t(challenge.nameKey));
-  const outcomeText = t(outcome.passed ? "challenges.result.passed" : "challenges.result.failed", { name });
-  log(outcomeText);
+  const resultKey = outcome.passed ? "challenges.result.passed" : "challenges.result.failed";
+  const name = t(challenge.nameKey);
+  log(t(resultKey, { name }));
   outcome.reasons.forEach((reason) => {
     if (!reason.ok) log(t(reason.textKey, reason.params));
   });
-  showChallengeOutcomeOverlay(scoreResult, outcome, outcomeText);
+  showChallengeOutcomeOverlay(scoreResult, outcome, t(resultKey, { name: formatChallengeNameHtml(name) }));
 }
 
 function showChallengeOutcomeOverlay(scoreResult, outcome, outcomeText) {
