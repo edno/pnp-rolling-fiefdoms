@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Shared queues used by the dice mock to produce deterministic rolls.
 const numberedQueue = [];
@@ -130,7 +130,7 @@ function stubEnvironment({ withChallengePicker = false } = {}) {
   Image = InstantImage;
 }
 
-async function setupApp({ numbered = [], x = [], debug = false, enableHooks = false, withChallengePicker = false, save = null } = {}) {
+async function setupApp({ numbered = [], x = [], debug = false, enableHooks = false, withChallengePicker = false, save = null, path = "/" } = {}) {
   vi.resetModules();
   // Saved games persist in jsdom's localStorage; start every boot clean unless a save is given.
   window.localStorage.clear();
@@ -138,7 +138,7 @@ async function setupApp({ numbered = [], x = [], debug = false, enableHooks = fa
   numberedQueue.length = 0;
   xQueue.length = 0;
   stubEnvironment({ withChallengePicker });
-  const url = new URL("http://localhost/");
+  const url = new URL(path, "http://localhost/");
   if (debug) url.searchParams.set("debug", "");
   location = url;
   if (enableHooks) {
@@ -2484,5 +2484,71 @@ describe("challenge name in the log (jsdom)", () => {
     expect(latestLogs().some((line) => line.includes("I. Foundations") && line !== "I. Foundations")).toBe(true);
     expect(hooks.state.log.some((line) => line.includes("<"))).toBe(false);
     expect(document.querySelector("#challengeOutcomeText .challenge-roman-numeral")?.textContent).toBe("I");
+  });
+});
+
+describe("service worker update deferral (jsdom)", () => {
+  // Boots the app as the dist build with an update already waiting. `load` runs the app's
+  // "load" handler, which registers the worker and makes the first request to take over.
+  async function setupWithWaitingWorker(options) {
+    const worker = { state: "installed", postMessage: vi.fn(), addEventListener: vi.fn() };
+    const registration = { waiting: worker, installing: null, addEventListener: vi.fn(), update: vi.fn() };
+    const container = {
+      controller: {},
+      register: vi.fn().mockResolvedValue(registration),
+      addEventListener: vi.fn(),
+    };
+    Object.defineProperty(window.navigator, "serviceWorker", { configurable: true, value: container });
+    const originalLocation = globalThis.location;
+    const addListener = vi.spyOn(window, "addEventListener");
+    let listeners;
+    try {
+      await setupApp({ ...options, path: "/dist/" });
+      listeners = addListener.mock.calls.filter(([type]) => type === "load").map(([, listener]) => listener);
+    } finally {
+      addListener.mockRestore();
+    }
+    const appLocation = globalThis.location;
+    globalThis.location = originalLocation;
+    // Called directly: dispatching "load" would also reach earlier tests' app instances.
+    const load = async () => {
+      globalThis.location = appLocation;
+      try {
+        listeners.forEach((listener) => listener());
+        await flushMicrotasks();
+      } finally {
+        globalThis.location = originalLocation;
+      }
+      expect(registration.update).toHaveBeenCalled();
+    };
+    return { worker, load };
+  }
+
+  afterEach(() => {
+    delete window.navigator.serviceWorker;
+  });
+
+  it("waits while a challenge is picked in the open picker, then updates after Start", async () => {
+    const { worker, load } = await setupWithWaitingWorker({ withChallengePicker: true });
+    document.querySelectorAll(".challenge-card")[1].click(); // The first card is the normal game (no challenge id).
+
+    await load();
+    expect(document.getElementById("challengePicker").hidden).toBe(false);
+    expect(worker.postMessage).not.toHaveBeenCalled();
+
+    document.getElementById("challengeConfirmBtn").click();
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+  });
+
+  it("waits while dice are in play, then updates on New Game", async () => {
+    const { worker, load } = await setupWithWaitingWorker();
+    clickRoll();
+    await flushMicrotasks();
+
+    await load();
+    expect(worker.postMessage).not.toHaveBeenCalled();
+
+    document.getElementById("newGameBtn").click();
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
   });
 });

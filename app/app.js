@@ -186,6 +186,7 @@ import { setControlState, initKeyboardActivation, captureFocus, restoreFocus, mo
 import { updateScrollCue } from "./scroll-cue.js";
 import { buildingTooltip, renderBuildingTooltip } from "./building-info.js";
 import { popHousingTooltip, renderPopHousingTooltip } from "./pop-housing-info.js";
+import { createUpdateManager } from "./sw-update.js";
 
 // flashHint() (ui-feedback.js) replaces/restores the banner HTML, which
 // affects `.has-inline-roll` / `.has-inline-finish`; register syncActionBarState
@@ -516,6 +517,26 @@ const POP_LAYOUT = { rows: [3, 3, 3, 3, 3, 3], pipsPerCell: 4 };
 const POP_TRACK_TOTAL_CELLS = POP_LAYOUT.rows.reduce((sum, len) => sum + len, 0);
 const POP_TRACK_TOTAL_PIPS = POP_TRACK_TOTAL_CELLS * POP_LAYOUT.pipsPerCell;
 const INFLUENCE_TRACK_SLOTS = Math.max(1, earnedInfluenceFromPopulation(POP_TRACK_TOTAL_PIPS));
+// Set once the service worker is registered (never in local dev).
+let updateManager = null;
+
+// True when a reload would lose nothing visible: no undo history, turn or choice in
+// progress (including a challenge picked in the open picker), and no finished-game result
+// (which is not saved).
+function isSafeToReload() {
+  return (
+    undoStack.length === 0 &&
+    !rollingInProgress &&
+    !state.diceRolling &&
+    !state.dice?.length &&
+    !state.pendingPlot &&
+    !state.activationMode &&
+    state.finalScore == null &&
+    // Checked in this order: pickedChallengeId is declared further down, and is initialised by the time the picker opens.
+    !(challengePickerEl && !challengePickerEl.hidden && pickedChallengeId !== null)
+  );
+}
+
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
   const isLocalhost = location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -533,42 +554,22 @@ function registerServiceWorker() {
   }
   if (!window.isSecureContext && !isLocalhost) return;
   window.addEventListener("load", () => {
+    // Created before register() so no controllerchange or updatefound is missed.
+    updateManager = createUpdateManager({
+      container: navigator.serviceWorker,
+      isSafe: isSafeToReload,
+      reload: () => window.location.reload(),
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") updateManager.flush();
+    });
     navigator.serviceWorker
       .register("/sw.js")
       .then((reg) => {
-        reg.addEventListener("updatefound", () => {
-          const newWorker = reg.installing;
-          newWorker.addEventListener("statechange", () => {
-            if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
-              // Check if safe to update - not during critical game actions
-              const isSafeToUpdate = !state.activationMode && 
-                                     !state.diceLocked && 
-                                     !state.diceRolling && 
-                                     !rollingInProgress;
-              
-              if (isSafeToUpdate) {
-                newWorker.postMessage({ type: "SKIP_WAITING" });
-              } else {
-                console.log("SW update available but game in progress. Will update after turn.");
-                // Store flag to update after current action completes
-                if (typeof window !== "undefined") {
-                  window.__pendingServiceWorkerUpdate = newWorker;
-                }
-              }
-            }
-          });
-        });
+        updateManager.track(reg);
         reg.update();
       })
       .catch((err) => console.warn("SW registration failed", err));
-
-    let refreshing = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (!refreshing) {
-        refreshing = true;
-        window.location.reload();
-      }
-    });
   });
 }
 
@@ -2846,6 +2847,7 @@ function newGame(challengeId = null) {
   if (newGameBtn) newGameBtn.style.display = "none";
   refreshDiceVisibility();
   updateActiveChallengeBadge();
+  updateManager?.flush();
 }
 
 // Restores a saved game (see persistence.js) instead of opening the challenge picker.
