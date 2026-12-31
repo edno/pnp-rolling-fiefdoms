@@ -2054,7 +2054,7 @@ describe("save and resume (jsdom)", () => {
   it("restores the fiefdom name into its input on resume", async () => {
     const hooks = await playToPendingPopulation();
     hooks.state.fiefdomName = "Valdoré";
-    hooks.updateActionBanner();
+    hooks.persistGame();
     const raw = window.localStorage.getItem("rf-game-v1");
     await setupApp({ enableHooks: true, withChallengePicker: true, save: raw });
     expect(window.__rfTestHooks.state.fiefdomName).toBe("Valdoré");
@@ -2107,7 +2107,7 @@ describe("save and resume (jsdom)", () => {
     const hooks = await playToPendingPopulation();
     expect(window.localStorage.getItem("rf-game-v1")).not.toBeNull();
     hooks.state.finalScore = 10;
-    hooks.updateActionBanner();
+    hooks.persistGame();
     expect(window.localStorage.getItem("rf-game-v1")).toBeNull();
   });
 });
@@ -2597,15 +2597,15 @@ describe("dice roll animation timers (jsdom)", () => {
     expect(hooks.state.board[0][0].forfeited).toBe(true);
     expect(hooks.undoLastPlacement()).toBe(false);
     expect(hooks.state.board[0][0].forfeited).toBe(true);
-    expect(saved()?.board[0][0].forfeited).toBeFalsy();
+    expect(saved().board[0][0].forfeited).toBe(true);
     vi.runAllTimers();
     expect(saved().board[0][0].forfeited).toBe(true);
   });
 
-  it("ends the animation, clears diceRolling and saves the game", async () => {
+  it("saves the roll at once, then ends the animation and clears diceRolling", async () => {
     const { state } = await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
     clickRoll();
-    expect(saved()?.dice?.length || 0).toBe(0);
+    expect(saved().dice).toHaveLength(4);
     vi.advanceTimersByTime(START_DELAY + ANIMATION);
     expect(state.diceRolling).toBe(false);
     expect(rolling()).toBe(false);

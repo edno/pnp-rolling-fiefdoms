@@ -73,13 +73,23 @@ export function loadGame(storage = defaultStorage()) {
 // Saves the game in progress on request; inactive until a game has been started.
 export function createGameSaver({ getState, isBlocked, storage }) {
   let hasStartedAnyGame = false;
-  const clear = () => clearSavedGame(storage);
+  // What this instance last wrote successfully (without savedAt), or null.
+  let lastWritten = null;
+  const fingerprint = (state) => JSON.stringify({ ...state, diceRolling: false });
+  const clear = () => {
+    lastWritten = null;
+    clearSavedGame(storage);
+  };
+  const write = (state) => {
+    lastWritten = saveGame(state, storage) ? fingerprint(state) : null;
+  };
   return {
     start() {
       hasStartedAnyGame = true;
     },
     stop() {
       hasStartedAnyGame = false;
+      lastWritten = null;
     },
     started: () => hasStartedAnyGame,
     // Skipped while blocked; the save is dropped once the game has ended.
@@ -90,7 +100,15 @@ export function createGameSaver({ getState, isBlocked, storage }) {
         clear();
         return;
       }
-      saveGame(state, storage);
+      write(state);
+    },
+    // Like persist(), but only writes a state that changed since this instance's last write,
+    // and never clears: an idle tab must not overwrite what another tab has saved since.
+    persistIfChanged() {
+      if (!hasStartedAnyGame || isBlocked()) return;
+      const state = getState();
+      if (state.finalScore != null || fingerprint(state) === lastWritten) return;
+      write(state);
     },
     clear,
   };

@@ -10,13 +10,25 @@ function undoFingerprint(state) {
   ]);
 }
 
-export function createUndoHistory({ getState, onRecorded }) {
+// onSettled is called once the outermost action has finished, whether or not it recorded a step.
+export function createUndoHistory({ getState, onRecorded, onSettled = () => {} }) {
   const undoStack = [];
   let undoDepth = 0;
+  let running = 0;
 
   // Runs a committing action; keeps a pre-action snapshot only if the game actually changed.
   // Nested calls (placeBuilding -> handleSpringhouseTargeting, confirmPendingPlot -> ...) share the outermost snapshot.
-  function run(fn, { foldIntoPrevious = false } = {}) {
+  function run(fn, options) {
+    running++;
+    try {
+      return record(fn, options);
+    } finally {
+      running--;
+      if (running === 0) onSettled();
+    }
+  }
+
+  function record(fn, { foldIntoPrevious = false } = {}) {
     if (undoDepth > 0) return fn();
     // A build's follow-up steps (its population placement, a Springhouse target) belong to the
     // build: they add no undo step of their own, so one undo takes back the whole build.
