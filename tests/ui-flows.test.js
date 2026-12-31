@@ -2552,3 +2552,101 @@ describe("service worker update deferral (jsdom)", () => {
     expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
   });
 });
+
+describe("dice roll animation timers (jsdom)", () => {
+  // Default timings without audio metadata: 500ms start delay, then 1400ms of animation.
+  const START_DELAY = 500;
+  const ANIMATION = 1400;
+
+  // Boots with hooks, then clears the flag so that rolls use the real delays.
+  async function setupTimedRoll(options = {}) {
+    await setupApp({ enableHooks: true, ...options });
+    window.__RF_ENABLE_TEST_HOOKS__ = false;
+    vi.useFakeTimers();
+    return window.__rfTestHooks;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    window.__RF_ENABLE_TEST_HOOKS__ = true;
+  });
+
+  const rolling = () => document.getElementById("diceView").classList.contains("dice-rolling");
+  const banner = () => document.getElementById("actionBanner").textContent;
+  const cell = (r, c) => document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
+  const saved = () => JSON.parse(window.localStorage.getItem("rf-game-v1"))?.state;
+  const pestilence = { numbered: [3, 3, 1, 1], x: ["X", "X", 2, 2] };
+
+  it("blocks plot clicks from the click on, and starts the visuals after the delay", async () => {
+    const { state } = await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
+    clickRoll();
+    expect(state.diceRolling).toBe(true);
+    const logs = latestLogs();
+    cell(0, 0).click();
+    expect(latestLogs()).toEqual(logs);
+    vi.advanceTimersByTime(START_DELAY - 1);
+    expect(rolling()).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(rolling()).toBe(true);
+  });
+
+  it("allows the mandatory forfeit during the delay, but not undoing it", async () => {
+    const hooks = await setupTimedRoll(pestilence);
+    clickRoll();
+    cell(0, 0).click();
+    expect(hooks.state.board[0][0].forfeited).toBe(true);
+    expect(hooks.undoLastPlacement()).toBe(false);
+    expect(hooks.state.board[0][0].forfeited).toBe(true);
+    expect(saved()?.board[0][0].forfeited).toBeFalsy();
+    vi.runAllTimers();
+    expect(saved().board[0][0].forfeited).toBe(true);
+  });
+
+  it("ends the animation, clears diceRolling and saves the game", async () => {
+    const { state } = await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
+    clickRoll();
+    expect(saved()?.dice?.length || 0).toBe(0);
+    vi.advanceTimersByTime(START_DELAY + ANIMATION);
+    expect(state.diceRolling).toBe(false);
+    expect(rolling()).toBe(false);
+    expect(banner()).not.toContain("Rolling the dice");
+    expect(saved().dice).toHaveLength(4);
+  });
+
+  it.each([
+    ["during the delay", 100],
+    ["during the animation", START_DELAY + 100],
+  ])("leaves a new game alone when started %s", async (_, elapsed) => {
+    const { state } = await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
+    clickRoll();
+    vi.advanceTimersByTime(elapsed);
+    document.getElementById("newGameBtn").click();
+    expect(state.diceRolling).toBe(false);
+    expect(rolling()).toBe(false);
+    const text = banner();
+    expect(text).not.toContain("Rolling the dice");
+    // The old roll's delayed start must not fire.
+    vi.advanceTimersByTime(START_DELAY);
+    expect(state.diceRolling).toBe(false);
+    expect(rolling()).toBe(false);
+    vi.runAllTimers();
+    expect(state.diceRolling).toBe(false);
+    expect(rolling()).toBe(false);
+    expect(banner()).toBe(text);
+  });
+
+  it("gives a second roll its full animation", async () => {
+    const { state } = await setupTimedRoll(pestilence);
+    clickRoll();
+    vi.advanceTimersByTime(START_DELAY + 100);
+    cell(0, 0).click();
+    clickRoll();
+    // Past the point where the first roll's animation would have ended.
+    vi.advanceTimersByTime(ANIMATION);
+    expect(state.diceRolling).toBe(true);
+    expect(rolling()).toBe(true);
+    vi.advanceTimersByTime(START_DELAY);
+    expect(state.diceRolling).toBe(false);
+    expect(rolling()).toBe(false);
+  });
+});
