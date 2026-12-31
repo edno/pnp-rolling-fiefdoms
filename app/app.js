@@ -428,7 +428,6 @@ function prepareNextRoll() {
   state.buildDice = [];
   state.forceForfeit = false;
   state.forceForfeitAdvisory = false;
-  state.forceForfeitAdvisory = false;
   state.pestilence = false;
   state.pestilenceInfo = null;
   state.invalidSelection = false;
@@ -983,14 +982,12 @@ function rollDice() {
   const dice = [n1, n2, x1, x2];
   const needsDoubleReroll = shouldRerollDoubleWindrose(dice);
   const turnIndexOverride = typeof state.pendingTurnIndex === "number" ? state.pendingTurnIndex : null;
-  const baseActiveTurn = typeof state.pendingActiveTurn === "boolean" ? state.pendingActiveTurn : null;
-  const activeTurnOverride = baseActiveTurn;
+  const activeTurnOverride = typeof state.pendingActiveTurn === "boolean" ? state.pendingActiveTurn : null;
 
   state.bannerOverride = null;
   if (!needsDoubleReroll) {
     triggerDiceAnimation();
-    const allowDebugBypass = debugMode;
-    state.rollAvailable = allowDebugBypass ? true : false;
+    state.rollAvailable = debugMode;
     updateRollButton();
   }
   const { messages } = beginTurn(state, dice, state.board, {
@@ -1916,7 +1913,7 @@ function renderBoard() {
   restoreFocus(boardEl, focusToken);
   // The roving tab stop was chosen before focus came back; make the restored plot the tab stop.
   if (focusToken) syncBoardA11y();
-  renderTopTracks();
+  renderDice();
   updateActionBanner();
 }
 
@@ -2364,28 +2361,15 @@ function placeBuildingImpl(r, c, code) {
   updateTracks();
   const displayLabel = code === "G" ? guildDisplayLabel(buildingLabel) : buildingDisplayLetter(code);
   log(t("build.placed", { label: displayLabel, row: r + 1, col: c + 1 }));
-  state.splitUsedForBuild = true;
   updateDiceAssignments();
   updateSwapButton();
   // Reset guild selection after placement
-  if (code !== "G") {
-    state.selectedGuildType = null;
-    renderGuildOverlay([]);
-  } else {
-    // After placing a guild, no further guild selection until next valid build
-    state.selectedGuildType = null;
-    renderGuildOverlay([]);
-  }
-  let springResolved = false;
-  if (code === "S") {
-    const springResult = handleSpringhouseTargeting(r, c);
-    if (springResult === "pending") return;
-    if (springResult === "handled") springResolved = true;
-  }
+  state.selectedGuildType = null;
+  renderGuildOverlay([]);
+  if (code === "S" && handleSpringhouseTargeting(r, c) === "pending") return;
   if (popGain > 0) {
     beginPopulationPlacement(r, c, popGain);
-  } else if (!springResolved) {
-    autoMarkBuildDoneIfReady({ force: true });
+  } else {
     autoAdvance();
     maybeRollAfterLock();
   }
@@ -2433,7 +2417,6 @@ function applySpringhouseBoost(target) {
   state.pendingSpringhouseTarget = null;
   autoAdvance();
   maybeRollAfterLock();
-  autoMarkBuildDoneIfReady();
   updateActionBanner();
 }
 
@@ -2457,7 +2440,6 @@ function forfeitCellImpl(r, c) {
     log(t("build.cellOccupiedOrForfeited"));
     return;
   }
-  const forcedFlow = state.pestilence || forceForfeitActive();
   cell.forfeited = true;
   playSfx();
   state.forceForfeit = false;
@@ -2476,7 +2458,6 @@ function forfeitCellImpl(r, c) {
   refreshScoreOverlay();
   maybeRollAfterLock();
   autoAdvance();
-  autoMarkBuildDoneIfReady({ force: forcedFlow });
 }
 
 // ============================================================================
@@ -2840,7 +2821,6 @@ function newGame(challengeId = null) {
   renderGuildOverlay([]);
   state.pendingTurnIndex = null;
   state.pendingActiveTurn = null;
-  state.deferStatusAppend = false;
   state.bannerOverride = null;
   if (turnHintEl) setTurnHint("");
   updateActionBanner();
@@ -2869,7 +2849,6 @@ function restoreStateAndRefresh(saved) {
   Object.assign(state, createState(), saved);
   state.diceRolling = false;
   state.bannerOverride = null;
-  state.deferStatusAppend = false;
   if (logEl) {
     logEl.textContent = "";
     state.log.forEach((m) => {
@@ -3537,14 +3516,9 @@ function doPlacePopulationNodeImpl(nr, nc) {
   updateTracks();
   refreshScoreOverlay();
   renderBoard();
-  autoMarkBuildDoneIfReady();
   autoAdvance();
   maybeRollAfterLock();
   updateActionBanner();
-}
-
-function renderTopTracks() {
-  renderDice();
 }
 
 // ============================================================================
@@ -4172,10 +4146,6 @@ function toggleLockedPairChoice() {
   if (!toggled) return;
   updateDiceAssignments();
   updateSwapButton();
-}
-
-function autoMarkBuildDoneIfReady(_options = {}) {
-  // Single-player flow auto advances via autoAdvance/maybeRollAfterLock; nothing additional needed.
 }
 
 function currentWorkerAllocationsForScore() {

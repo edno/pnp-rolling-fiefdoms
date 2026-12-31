@@ -20,40 +20,6 @@ export function uniqueLocationPairs(dice) {
     .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 }
 
-// Compute build dice as the remaining numeric dice after selecting a location pair, respecting paired faces.
-// Returns both the build dice and the location dice used for the split.
-export function computeBuildDice(locPair, dice) {
-  const choices = dice.map((d, idx) => ({ idx, vals: possibleValues(d), die: d }));
-  const candidates = [];
-  for (let i = 0; i < choices.length; i++) {
-    for (let j = i + 1; j < choices.length; j++) {
-      for (const a of choices[i].vals) {
-        for (const b of choices[j].vals) {
-          if ((a === locPair[0] && b === locPair[1]) || (a === locPair[1] && b === locPair[0])) {
-            const remainingFlex = choices
-              .filter((c, idx) => idx !== i && idx !== j)
-              .reduce((acc, c) => acc + Math.max(c.vals.length, typeof c.die.resolved === "number" ? 1 : 0), 0);
-            const usedFlex = (choices[i].vals.length > 1 ? 1 : 0) + (choices[j].vals.length > 1 ? 1 : 0);
-            candidates.push({ used: [choices[i], choices[j]], locValues: [a, b], remainingFlex, usedFlex });
-          }
-        }
-      }
-    }
-  }
-  // Prefer keeping flexible dice (paired faces) for build by choosing the candidate with the most remaining flexibility.
-  const best =
-    candidates.sort((a, b) => b.remainingFlex - a.remainingFlex || a.usedFlex - b.usedFlex)[0] || null;
-  const resolvedDice = dice.map((d) => ({ ...d }));
-  if (best) {
-    best.used.forEach((u, idx) => {
-      resolvedDice[u.idx].resolved = best.locValues[idx];
-    });
-  }
-  const buildDice = resolvedDice.filter((d, idx) => !best?.used.find((u) => u.idx === idx));
-  const locationDice = best ? best.used.map((u) => ({ ...resolvedDice[u.idx] })) : [];
-  return { buildDice: buildDice.slice(0, 2), locationDice };
-}
-
 export function filterAvailablePairs(pairs, board) {
   const rows = board.length;
   const cols = board[0]?.length || 0;
@@ -102,11 +68,6 @@ const GUILD_LABEL_CONFIG = {
   GW: { target: "W", scoreKey: "guilds-gw" },
   GM: { target: "M", scoreKey: "guilds-gm" },
 };
-
-export function buildingOptions(buildVals, buildings = BUILDING_RULES) {
-  const buildDice = buildVals.map((v) => ({ resolved: v }));
-  return buildingOptionsFromDice(buildDice, buildings);
-}
 
 // Derive building options from dice objects, allowing flexible faces (windrose or legacy paired faces) to stay flexible.
 // `codeOverrides` lets an active challenge swap one building code for another (e.g. Challenge VII's
@@ -869,11 +830,6 @@ export function computePestilenceInfo(dice) {
     return acc + val;
   }, 0);
   return { sum, section: null, targetCells: [] };
-}
-
-// Convenience helper for UI logic: all valid location pairs for current dice/board.
-export function availableLocationPairs(dice, board) {
-  return filterAvailablePairs(uniqueLocationPairs(dice), board);
 }
 
 // Re-roll rule: a roll with exactly two numbered (N) dice that both show windrose.

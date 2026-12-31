@@ -48,7 +48,6 @@ const baseState = {
   pendingTurnIndex: null,
   pendingActiveTurn: null,
   lastStatusTurnIndex: 0,
-  splitUsedForBuild: false,
   noBuildOptionsLogged: false,
   nonActiveSwap: false,
   invalidSelectionMessage: null,
@@ -108,7 +107,6 @@ export function resetTurnState(state) {
   state.pestilenceInfo = null;
   state.dice = [];
   state.forcedLocationDice = [];
-  state.splitUsedForBuild = false;
   state.noBuildOptionsLogged = false;
   state.nonActiveSwap = false;
   state.invalidSelectionMessage = null;
