@@ -221,10 +221,18 @@ const autoplayMuted = autoplayRequested;
 const state = createState();
 let rollingInProgress = false;
 let pickedChallengeId = null;
-const undoHistory = createUndoHistory({ getState: () => state, onRecorded: () => updateActionBanner() });
+let settledActions = 0;
+const undoHistory = createUndoHistory({
+  getState: () => state,
+  onRecorded: () => updateActionBanner(),
+  onSettled: () => {
+    settledActions++;
+    persistGame();
+  },
+});
 const gameSaver = createGameSaver({
   getState: () => state,
-  isBlocked: () => autoplayRequested || state.diceRolling || rollingInProgress,
+  isBlocked: () => autoplayRequested || rollingInProgress,
 });
 
 let controlsReady = false;
@@ -566,7 +574,10 @@ function registerServiceWorker() {
     updateManager = createUpdateManager({
       container: navigator.serviceWorker,
       isSafe: isSafeToReload,
-      reload: () => window.location.reload(),
+      reload: () => {
+        persistOnLeave();
+        window.location.reload();
+      },
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") updateManager.flush();
@@ -843,6 +854,10 @@ async function setupControls() {
     });
   }
   setupChallengePicker();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") persistOnLeave();
+  });
+  window.addEventListener("pagehide", persistOnLeave);
   if (logDrawerEl) {
     if (isCompactLayout()) {
       logDrawerEl.open = false;
@@ -887,6 +902,7 @@ async function setupControls() {
       state.fiefdomName = e.target.value || "";
       syncFilled();
       updateActionBanner();
+      persistGame();
     };
     fiefdomInput.addEventListener("input", handleInput);
     fiefdomInput.addEventListener("change", handleInput);
@@ -1058,6 +1074,8 @@ function rollDice() {
   updateActionBanner();
   } finally {
     rollingInProgress = false;
+    // Saved here, not when the animation ends: a reload must never give a free re-roll.
+    persistGame();
   }
 }
 
@@ -1142,7 +1160,7 @@ function triggerDiceAnimation() {
   const rollingMsg = t("turn.rollingDice");
   state.bannerOverride = rollingMsg;
   diceAnimMessage = rollingMsg;
-  // Input, undo and saving are blocked from the click on; only the visuals wait for the delay.
+  // Input and undo are blocked from the click on; only the visuals wait for the delay.
   state.diceRolling = true;
   updateActionBanner();
 
@@ -1268,7 +1286,13 @@ function canAdjustDieValue(die, direction = 0) {
   return influenceAvailable() > 0;
 }
 
+// Rejected adjustments are logged, so every outcome is saved.
 function adjustDieWithInfluence(idx, direction) {
+  adjustDieWithInfluenceImpl(idx, direction);
+  persistGame();
+}
+
+function adjustDieWithInfluenceImpl(idx, direction) {
   if (!state.dice || !state.dice[idx]) return;
   const die = state.dice[idx];
   if (!isInfluenceEligibleDie(die)) {
@@ -1338,6 +1362,7 @@ function resetDieInfluence(idx) {
   updateTracks();
   updateDiceAssignments();
   refreshDiceVisibility();
+  persistGame();
 }
 
 // Eligibility for showing the influence ± badge / being the stepper's target: same rules
@@ -1707,6 +1732,7 @@ function renderBuildingOverlay(options = [], disabled = false) {
       syncHitPressedState();
       handleBuildingChoice();
       renderSelectionDice();
+      persistGame();
     });
     setControlState(div, {
       label: `${t(`buildings.${hit.code}`)}${opt?.sourceLabel ? t("build.viaSource", { source: opt.sourceLabel }) : ""}`,
@@ -1940,7 +1966,14 @@ function renderBoard() {
   updateActionBanner();
 }
 
+// Covers pending plots and logged rejections, which do not go through undoHistory.
 function onCellClick(r, c) {
+  const before = settledActions;
+  onCellClickImpl(r, c);
+  if (settledActions === before) persistGame();
+}
+
+function onCellClickImpl(r, c) {
   // Allow pestilence/forfeit clicks even during animation (they are mandatory actions)
   const isPestilenceOrForfeit = state.pestilence || state.forceForfeit || state.forceForfeitAdvisory;
   if (state.diceRolling && !isPestilenceOrForfeit) return;
@@ -2120,6 +2153,7 @@ function cancelPendingPlot() {
   hidePlotConfirmControls();
   renderBoard();
   updateActionBanner();
+  persistGame();
 }
 
 /**
@@ -2518,14 +2552,18 @@ function log(msg) {
     unreadLogCount += 1;
     updateLogUnreadBadge();
   }
-  persistGame();
 }
 
-// Saves the game in progress to localStorage after every committed change (called from
-// log() and updateActionBanner()); skipped mid-animation and during autoplay, and the save
-// is dropped once the game has ended.
+// Saves the game in progress to localStorage, once per completed player action (never as a
+// side effect of rendering); skipped during autoplay, and the save is dropped once the game
+// has ended.
 function persistGame() {
   gameSaver.persist();
+}
+
+// Safety net for a page being hidden or reloaded.
+function persistOnLeave() {
+  gameSaver.persistIfChanged();
 }
 
 // Tally Unrest for the just-completed turn here, the moment the turn is actually done -
@@ -2610,6 +2648,7 @@ function finishActivation() {
   logChallengeOutcome(scoreResult);
   updateActionBanner();
   updateTurnStatusChip();
+  persistGame();
 }
 
 function logChallengeOutcome(scoreResult) {
@@ -2697,6 +2736,7 @@ function handleCenterBuildingChoice(code) {
     renderBuildingOverlay([], true);
     renderGuildOverlay(allowedGuildTypes);
     updateActionBanner();
+    persistGame();
   }
 }
 
@@ -2738,6 +2778,7 @@ function undoLastPlacement() {
   unreadLogCount = unreadBeforeUndo;
   log(t("game.undone"));
   updateUndoButton();
+  persistGame();
   return true;
 }
 
@@ -2765,6 +2806,7 @@ function newGame(challengeId = null) {
   if (newGameBtn) newGameBtn.style.display = "none";
   refreshDiceVisibility();
   updateActiveChallengeBadge();
+  persistGame();
   updateManager?.flush();
 }
 
@@ -2775,6 +2817,7 @@ function resumeGame(saved) {
   clearUndoStack();
   restoreStateAndRefresh(saved);
   log(t("game.resumed"));
+  persistGame();
 }
 
 // Replaces the live state with `saved` and refreshes the whole UI (shared by resume and undo).
@@ -3330,6 +3373,7 @@ function renderGuildOverlay(available = []) {
       renderBuildingPicker();
       updateActionBanner();
       guideToStep("plot:G:" + hit.code, () => document.querySelector(".cell.highlight"));
+      persistGame();
     };
     setControlState(div, {
       label: guildPickLabel(hit.code),
@@ -3470,7 +3514,6 @@ function updateActionBanner() {
   });
   syncPlotConfirmControls();
   syncActionBarState();
-  persistGame();
 }
 
 // Confirm/Change plot buttons are normally shown/hidden via showPlotConfirmControls()/
@@ -3958,6 +4001,7 @@ function onDieClick(idx) {
   });
   if (message) log(message);
   updateDiceAssignments();
+  persistGame();
 }
 
 // `renderOnly` skips re-evaluating the current location selection (which can mutate turn
@@ -4082,6 +4126,7 @@ function toggleLockedPairChoice() {
   if (!toggled) return;
   updateDiceAssignments();
   updateSwapButton();
+  persistGame();
 }
 
 function currentWorkerAllocationsForScore() {

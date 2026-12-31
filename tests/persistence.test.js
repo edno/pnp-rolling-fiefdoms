@@ -140,6 +140,55 @@ describe("game saver", () => {
     expect(storage.getItem(SAVE_KEY)).toBeNull();
   });
 
+  it("persistIfChanged does nothing before start", () => {
+    const { storage, saver } = setup();
+    saver.persistIfChanged();
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+  });
+
+  it("persistIfChanged leaves another writer's save alone while the state is unchanged", () => {
+    const { storage, saver } = setup();
+    saver.start();
+    saver.persist();
+    storage.setItem(SAVE_KEY, "other");
+    saver.persistIfChanged();
+    expect(storage.getItem(SAVE_KEY)).toBe("other");
+  });
+
+  it("persistIfChanged writes a changed state", () => {
+    const { state, storage, saver } = setup();
+    saver.start();
+    saver.persist();
+    state.fiefdomName = "Changed";
+    saver.persistIfChanged();
+    expect(loadGame(storage).fiefdomName).toBe("Changed");
+  });
+
+  it("persistIfChanged retries after a failed write", () => {
+    const storage = fakeStorage();
+    const { setItem } = storage;
+    const { saver } = setup(storage);
+    saver.start();
+    saver.persist();
+    storage.setItem = () => {
+      throw new Error("full");
+    };
+    saver.persist();
+    storage.setItem = setItem;
+    storage.removeItem(SAVE_KEY);
+    saver.persistIfChanged();
+    expect(loadGame(storage)).not.toBeNull();
+  });
+
+  it("persistIfChanged neither writes nor clears once the game has finished", () => {
+    const { state, storage, saver } = setup();
+    saver.start();
+    storage.setItem(SAVE_KEY, "other");
+    state.finalScore = 12;
+    saver.persistIfChanged();
+    expect(storage.getItem(SAVE_KEY)).toBe("other");
+  });
+
   it("never throws on a failing storage", () => {
     const { state, saver } = setup(throwingStorage);
     saver.start();

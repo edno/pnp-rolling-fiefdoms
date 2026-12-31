@@ -45,6 +45,26 @@ describe("undo history", () => {
     expect(history.size()).toBe(1);
   });
 
+  it("calls onSettled once per outermost action, after onRecorded, even without a step or on a throw", () => {
+    const { state, build } = setup();
+    const calls = [];
+    const history = createUndoHistory({
+      getState: () => state,
+      onRecorded: () => calls.push("recorded"),
+      onSettled: () => calls.push("settled"),
+    });
+    history.run(() => history.run(build("F")));
+    expect(calls).toEqual(["recorded", "settled"]);
+    history.run(() => {}, { foldIntoPrevious: true });
+    history.run(() => {});
+    expect(() =>
+      history.run(() => {
+        throw new Error("boom");
+      }),
+    ).toThrow("boom");
+    expect(calls).toEqual(["recorded", "settled", "settled", "settled", "settled"]);
+  });
+
   it("records a step when a changing action throws", () => {
     const { history, build } = setup();
     expect(() =>
