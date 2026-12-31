@@ -50,6 +50,8 @@ export const confirmPlotBtn = document.getElementById("confirmPlotBtn");
 export const cancelPlotBtn = document.getElementById("cancelPlotBtn");
 
 // UI Controls
+export const topMenuEl = document.getElementById("topMenu");
+export const topMenuToggleBtn = document.getElementById("topMenuToggle");
 export const fullscreenBtn = document.getElementById("fullscreenToggle");
 export const sfxToggleBtn = document.getElementById("sfxToggle");
 export const newGameMenuBtn = document.getElementById("newGameMenuBtn");

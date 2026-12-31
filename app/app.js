@@ -161,6 +161,7 @@ import { createSound } from "./sound.js";
 import { createScoreTracks } from "./score-tracks.js";
 import { createChallengePicker, formatChallengeNameHtml } from "./challenge-picker.js";
 import { createBoardView } from "./board-view.js";
+import { initTopMenu } from "./top-menu.js";
 
 // flashHint() (ui-feedback.js) replaces/restores the banner HTML, which
 // affects `.has-inline-roll` / `.has-inline-finish`; register syncActionBarState
@@ -489,6 +490,7 @@ async function init() {
   updateActionBanner();
   if (!controlsReady) {
     await setupControls();
+    initTopMenu();
     controlsReady = true;
   }
   // ?autoplay=N where N is a digit: 0 = normal game, 1-8 = challenge by 1-based index.
