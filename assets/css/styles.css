@@ -85,6 +85,10 @@ header h1 {
   align-items: flex-start;
 }
 
+.top-menu-toggle {
+  display: none;
+}
+
 .menu-item {
   display: flex;
   flex-direction: column;
@@ -2936,23 +2940,110 @@ button.has-popover:not(:disabled) {
   }
 }
 
+/* Header menu: phones, portrait or short landscape. */
+@media (max-width: 760px), (max-height: 500px) {
+  header {
+    position: relative;
+    align-items: center;
+    gap: 12px;
+  }
+
+  header h1 {
+    white-space: nowrap;
+  }
+
+  .site-title-group {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .top-menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  /* Disclosure panel under the header; above the sticky action bar, below modals. */
+  .top-menu {
+    display: none;
+    position: absolute;
+    top: 100%;
+    right: 12px;
+    z-index: 30;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 200px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100vh - 110px);
+    max-height: calc(100dvh - 110px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  }
+
+  .top-menu.is-open {
+    display: flex;
+  }
+
+  /* Scoped to .top-menu: the challenge picker's locale switcher keeps the compact icon. */
+  .top-menu .menu-item {
+    flex: 0 0 auto;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 2px 8px;
+  }
+
+  .top-menu .menu-icon {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+  }
+
+  .top-menu .menu-icon img {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* Full-size one-line labels in the list, unlike the toolbar's capped ones. */
+  .top-menu .menu-text {
+    width: auto;
+    max-width: none;
+    white-space: nowrap;
+    font-size: 16px;
+    text-align: left;
+  }
+}
+
 @media (max-width: 760px) {
   header {
-    flex-wrap: wrap;
     padding: 8px 12px 5px;
   }
 
-  .top-menu {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 4px;
-    width: 100%;
-    -webkit-overflow-scrolling: touch;
+  header h1 {
+    font-size: clamp(26px, 8vw, 38px);
   }
 
-  .menu-item {
-    width: 44px;
-    flex: 0 0 auto;
+  .site-title-group {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
   }
 
   .menu-icon {
@@ -2965,15 +3056,6 @@ button.has-popover:not(:disabled) {
   .menu-icon img {
     width: 26px;
     height: 26px;
-  }
-
-  .menu-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   body {
@@ -3197,7 +3279,27 @@ button.has-popover:not(:disabled) {
   }
 
   header h1 {
+    flex-shrink: 0;
     font-size: 24px;
+  }
+
+  /* Vertical space is scarce: the challenge badge sits beside the title. */
+  .site-title-group {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+
+  /* Fits the menu under the short header. */
+  .top-menu {
+    max-height: calc(100vh - 64px);
+    max-height: calc(100dvh - 64px);
+  }
+
+  /* Two columns so every entry fits without scrolling. */
+  .top-menu.is-open {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
   }
 
   /* Save vertical space in the challenge picker so the Start button is
@@ -3229,13 +3331,6 @@ button.has-popover:not(:disabled) {
     padding: 10px 10px;
   }
 
-  .menu-item {
-    min-width: 44px;
-    min-height: 44px;
-    align-items: center;
-    justify-content: center;
-  }
-
   .menu-icon {
     width: 32px;
     height: 32px;
@@ -3243,15 +3338,6 @@ button.has-popover:not(:disabled) {
 
   .menu-icon img {
     width: 22px;
-  }
-
-  .menu-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .site-footer {

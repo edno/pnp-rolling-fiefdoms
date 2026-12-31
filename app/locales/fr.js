@@ -93,6 +93,7 @@ export default {
   html: {
     siteTitle: "Rolling Fiefdoms",
     quickLinksLabel: "Liens rapides",
+    menuToggle: "Menu",
     navRules: "Règles",
     rulesHref: "resources/rolling-fiefdoms-rulebook-fr.pdf",
     navDownload: "Télécharger",
