@@ -1102,8 +1102,28 @@ function formatDiceLabelsInMessage(message) {
   });
 }
 
+// Timers of the running roll animation, its banner message, and whether its visual part
+// (the dice-rolling class) has started.
+let diceAnimDelayTimeout = null;
+let diceAnimTimeout = null;
+let diceAnimMessage = null;
+let diceAnimStarted = false;
+
+// Stops a roll animation so its timers cannot touch a later state. Safe to call at any
+// time; renders and saves nothing.
+function cancelDiceAnimation() {
+  clearTimeout(diceAnimDelayTimeout);
+  clearTimeout(diceAnimTimeout);
+  diceAnimStarted = false;
+  state.diceRolling = false;
+  diceView?.classList.remove("dice-rolling");
+  if (diceAnimMessage !== null && state.bannerOverride === diceAnimMessage) state.bannerOverride = null;
+  diceAnimMessage = null;
+}
+
 function triggerDiceAnimation() {
   if (!diceView) return;
+  cancelDiceAnimation();
   playDiceSfx();
   const isTest = typeof window !== "undefined" && window.__RF_ENABLE_TEST_HOOKS__;
   const startDelay = isTest ? 0 : 500;
@@ -1114,24 +1134,23 @@ function triggerDiceAnimation() {
   // animation start below catches up.
   const rollingMsg = t("turn.rollingDice");
   state.bannerOverride = rollingMsg;
+  diceAnimMessage = rollingMsg;
+  // Input, undo and saving are blocked from the click on; only the visuals wait for the delay.
+  state.diceRolling = true;
   updateActionBanner();
 
   const startAnimation = () => {
-    state.diceRolling = true;
+    diceAnimStarted = true;
     diceView.classList.add("dice-rolling");
     const animDuration = isTest ? 0 : diceAnimationDuration(startDelay, 200);
-    const animTimeout = setTimeout(() => {
-      state.diceRolling = false;
-      diceView.classList.remove("dice-rolling");
-      if (state.bannerOverride === rollingMsg) state.bannerOverride = null;
+    diceAnimTimeout = setTimeout(() => {
+      cancelDiceAnimation();
       updateActionBanner();
     }, animDuration);
-    if (typeof window !== "undefined") window.__diceAnimTimeout = animTimeout;
   };
 
   if (startDelay > 0) {
-    const delayTimeout = setTimeout(startAnimation, startDelay);
-    if (typeof window !== "undefined") window.__diceAnimDelayTimeout = delayTimeout;
+    diceAnimDelayTimeout = setTimeout(startAnimation, startDelay);
   } else {
     startAnimation();
   }
@@ -1478,13 +1497,13 @@ function renderDice() {
       showRoleStyle: !turnLocked,
       forcedLocation: (state.forcedLocationDice || []).includes(idx),
       allowInfluence: !influenceLocked,
-      useAdjustedFace: !state.diceRolling,
+      useAdjustedFace: !(state.diceRolling && diceAnimStarted),
     });
     row.appendChild(badge);
   });
   field.appendChild(row);
   diceView.appendChild(field);
-  diceView.classList.toggle("dice-rolling", state.diceRolling);
+  diceView.classList.toggle("dice-rolling", state.diceRolling && diceAnimStarted);
   if (influenceLocked) {
     influenceUiDie = null;
     if (influenceStepper) influenceStepper.hidden = true;
@@ -2805,6 +2824,7 @@ function undoLastPlacement() {
 }
 
 function newGame(challengeId = null) {
+  cancelDiceAnimation();
   hasStartedAnyGame = true;
   influenceUiDie = null;
   clearUndoStack();
@@ -2841,6 +2861,7 @@ function resumeGame(saved) {
 
 // Replaces the live state with `saved` and refreshes the whole UI (shared by resume and undo).
 function restoreStateAndRefresh(saved) {
+  cancelDiceAnimation();
   influenceUiDie = null;
   lastGuidedStep = null;
   hideChallengeOutcomeOverlay();
