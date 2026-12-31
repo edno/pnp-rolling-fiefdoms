@@ -74,6 +74,7 @@ import { createDieFaceSVG } from "./dice-face.js";
 import { needsConfirmStep } from "./confirm-step.js";
 import { guideTo } from "./scroll-guide.js";
 import { isCompactLayout } from "./layout-mode.js";
+import { actionBarView } from "./view-state.js";
 import {
   boardEl,
   diceView,
@@ -81,7 +82,6 @@ import {
   turnHintPanelEl,
   actionBarEl,
   actionBarAuxEl,
-  buildingPickerEl,
   locDicePreview,
   buildDicePreview,
   influenceStepper,
@@ -164,6 +164,8 @@ import {
   updateActionBanner as updateBannerUI,
   formatButtonLabelHtml,
   flashHint,
+  currentInlineActions,
+  setTargetShown,
   syncInlineActionButtons,
   registerActionBarSync,
   TURN_PHASE,
@@ -221,6 +223,11 @@ const autoplayMuted = autoplayRequested;
 const state = createState();
 let rollingInProgress = false;
 let pickedChallengeId = null;
+// View models: what was last rendered, so the page never has to be read back.
+let buildingChoices = [];
+let guildChoices = [];
+let pickerCount = 0;
+let stepperVisible = false;
 let settledActions = 0;
 const undoHistory = createUndoHistory({
   getState: () => state,
@@ -476,6 +483,17 @@ function setTurnHint(text) {
   if (turnHintPanelEl) turnHintPanelEl.classList.toggle("turn-hint-empty", !text);
 }
 
+// Shows/hides a control that the banner can offer as an inline button.
+function setControlDisplay(el, id, display) {
+  el.style.display = display;
+  setTargetShown(id, display !== "none");
+}
+
+function setStepperVisible(visible) {
+  stepperVisible = visible;
+  if (influenceStepper) influenceStepper.hidden = !visible;
+}
+
 function updateRollButton() {
   const rollBtn = document.getElementById("rollBtn");
   if (!rollBtn) return;
@@ -483,7 +501,7 @@ function updateRollButton() {
   const allowDebugBypass = debugMode;
   const awaitingRoll = !allowDebugBypass && state.rollAvailable;
   const showButton = !hidden && (awaitingRoll || allowDebugBypass);
-  rollBtn.style.display = showButton ? "inline-block" : "none";
+  setControlDisplay(rollBtn, "rollBtn", showButton ? "inline-block" : "none");
   const enabled =
     allowDebugBypass || (state.rollAvailable && !state.pendingCenterBuilding?.active && !state.pendingBarricade?.active);
   rollBtn.disabled = !enabled;
@@ -695,7 +713,7 @@ function resetState(challengeId = null) {
     : null;
   resetTurnState(state);
   clearElement(logEl);
-  if (finishActivationBtn) finishActivationBtn.style.display = "none";
+  if (finishActivationBtn) setControlDisplay(finishActivationBtn, "finishActivation", "none");
   if (newGameBtn) newGameBtn.style.display = "none";
   renderTurnTrack(state.turnTrack);
   refreshDiceVisibility();
@@ -833,7 +851,7 @@ async function setupControls() {
   const rollBtn = document.getElementById("rollBtn");
   if (rollBtn) {
     rollBtn.onclick = () => rollDice();
-    rollBtn.style.display = "inline-block";
+    setControlDisplay(rollBtn, "rollBtn", "inline-block");
     updateRollButton();
   }
   // Always-available way to start over: since games are saved and resumed on reload, a
@@ -912,7 +930,7 @@ async function setupControls() {
   renderGuildOverlay([]);
   if (finishActivationBtn) {
     finishActivationBtn.onclick = () => finishActivation();
-    finishActivationBtn.style.display = "none";
+    setControlDisplay(finishActivationBtn, "finishActivation", "none");
   }
   if (swapPairBtn) {
     swapPairBtn.onclick = () => toggleLockedPairChoice();
@@ -1407,11 +1425,11 @@ function renderInfluenceStepper() {
   const idx = influenceUiDieIndex();
   const die = idx >= 0 ? state.dice[idx] : null;
   if (!die) {
-    influenceStepper.hidden = true;
+    setStepperVisible(false);
     syncActionBarState();
     return;
   }
-  influenceStepper.hidden = false;
+  setStepperVisible(true);
   const base = typeof die.resolved === "number" ? die.resolved : null;
   const delta = influenceAdjustmentDelta(die.label);
   const adjustedDie = applyInfluenceToDie(state, die) || die;
@@ -1443,7 +1461,7 @@ function renderDice() {
   refreshDiceVisibility();
   const awaitingRoll = state.rollAvailable && (!state.dice || state.dice.length === 0);
   if (state.activationMode || state.activationComplete || awaitingRoll) {
-    if (influenceStepper) influenceStepper.hidden = true;
+    setStepperVisible(false);
     syncActionBarState();
     return;
   }
@@ -1538,7 +1556,7 @@ function renderDice() {
   diceView.classList.toggle("dice-rolling", state.diceRolling && diceAnimStarted);
   if (influenceLocked) {
     influenceUiDie = null;
-    if (influenceStepper) influenceStepper.hidden = true;
+    setStepperVisible(false);
     syncActionBarState();
   } else {
     renderInfluenceStepper();
@@ -1612,10 +1630,9 @@ function fillBuildings(buildDice) {
 
 function enforceBuildingSelection(options = []) {
   const optionCodes = new Set(options.map((o) => o.code));
-  const selected = document.querySelector(".building-hit.selected");
-  if (selected && !optionCodes.has(selected.dataset.code)) {
-    selected.classList.remove("selected");
-    syncHitPressedState();
+  const selected = buildingChoices.find((choice) => choice.selected);
+  if (selected && !optionCodes.has(selected.code)) {
+    selectChoice(buildingChoices, null);
   }
   if (state.buildChoice && !optionCodes.has(state.buildChoice.code)) {
     state.buildChoice = null;
@@ -1646,12 +1663,46 @@ function activeBuildingHitboxes() {
   return buildingHitboxes.filter((hit) => !hidden.has(hit.code));
 }
 
-// Keeps aria-pressed on the sheet hitboxes in step with their .selected class when a
-// click handler changes the selection without a full overlay re-render.
-function syncHitPressedState() {
-  document.querySelectorAll(".building-hit, .guild-hit").forEach((el) => {
-    el.setAttribute("aria-pressed", el.classList.contains("selected") ? "true" : "false");
+// Changes the selection in a choice list and on its sheet hitboxes without a full re-render.
+function selectChoice(choices, code) {
+  choices.forEach((choice) => {
+    choice.selected = choice.code === code;
+    choice.el.classList.toggle("selected", choice.selected);
+    choice.el.setAttribute("aria-pressed", choice.selected ? "true" : "false");
   });
+}
+
+// Shared by the sheet hitboxes and the narrow-screen picker.
+function chooseBuilding(code) {
+  if (!buildingChoices.find((choice) => choice.code === code)?.available) return;
+  if (state.pendingCenterBuilding?.active) {
+    handleCenterBuildingChoice(code);
+    return;
+  }
+  const hasLockedLocation = Array.isArray(state.lockedLocationDice) && state.lockedLocationDice.length === 2;
+  if ((!hasLockedLocation && state.locationSelection.length !== 2) || state.diceLocked) return;
+  selectChoice(buildingChoices, code);
+  handleBuildingChoice();
+  renderSelectionDice();
+  persistGame();
+}
+
+function chooseGuild(code) {
+  if (!guildChoices.find((choice) => choice.code === code)?.available) return;
+  if (state.pendingCenterBuilding?.awaitingGuildType) {
+    placeCenterBuilding("G", code);
+    return;
+  }
+  const oldType = state.selectedGuildType;
+  selectChoice(guildChoices, code);
+  state.selectedGuildType = code;
+  if (oldType !== code) {
+    clearPendingPlot();
+  }
+  renderBuildingPicker();
+  updateActionBanner();
+  guideToStep("plot:G:" + code, () => document.querySelector(".cell.highlight"));
+  persistGame();
 }
 
 function renderBuildingOverlay(options = [], disabled = false) {
@@ -1693,18 +1744,31 @@ function renderBuildingOverlay(options = [], disabled = false) {
   const disableOverlay = forceDisabled || !options?.length;
   overlay.classList.toggle("disabled", disableOverlay);
   const optionMap = new Map(options.map((o) => [o.code, o]));
-  activeBuildingHitboxes().forEach((hit) => {
+  buildingChoices = activeBuildingHitboxes().map((hit) => {
     const opt = disableOverlay ? null : optionMap.get(hit.code);
-    const div = document.createElement("div");
+    return {
+      code: hit.code,
+      row: hit.row,
+      col: hit.col,
+      source: opt?.source,
+      sourceLabel: opt?.sourceLabel || "",
+      popGain: opt?.popGain,
+      available: Boolean(opt),
+      selected: Boolean(opt) && state.buildChoice?.code === hit.code,
+      el: document.createElement("div"),
+    };
+  });
+  buildingChoices.forEach((choice) => {
+    const { el: div, code } = choice;
     div.className = "building-hit";
-    div.dataset.code = hit.code;
-    div.style.gridArea = `${hit.row} / ${hit.col}`;
-    if (opt) {
+    div.dataset.code = code;
+    div.style.gridArea = `${choice.row} / ${choice.col}`;
+    if (choice.available) {
       div.classList.add("available");
-      if (opt.source) div.dataset.source = opt.source;
-      if (opt.popGain) div.dataset.pop = opt.popGain;
-      div.dataset.sourceLabel = opt.sourceLabel || "";
-      if (state.buildChoice?.code === hit.code) {
+      if (choice.source) div.dataset.source = choice.source;
+      if (choice.popGain) div.dataset.pop = choice.popGain;
+      div.dataset.sourceLabel = choice.sourceLabel;
+      if (choice.selected) {
         div.classList.add("selected");
       }
     } else {
@@ -1712,32 +1776,19 @@ function renderBuildingOverlay(options = [], disabled = false) {
     }
     {
       const tooltipOptions = { context: "sheet", buildingOverrides: activeChallenge()?.rules?.buildingOverrides };
-      setPopover(div, buildingTooltip(hit.code, tooltipOptions), {
+      setPopover(div, buildingTooltip(code, tooltipOptions), {
         tap: false,
-        render: (container) => renderBuildingTooltip(container, hit.code, tooltipOptions),
+        render: (container) => renderBuildingTooltip(container, code, tooltipOptions),
       });
     }
     div.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (div.classList.contains("disabled")) return;
-      if (state.pendingCenterBuilding?.active) {
-        handleCenterBuildingChoice(hit.code);
-        return;
-      }
-      const hasLockedLocation = Array.isArray(state.lockedLocationDice) && state.lockedLocationDice.length === 2;
-      const diceLockedForBuild = state.diceLocked;
-      if ((!hasLockedLocation && state.locationSelection.length !== 2) || diceLockedForBuild) return;
-      document.querySelectorAll(".building-hit.selected").forEach((el) => el.classList.remove("selected"));
-      div.classList.add("selected");
-      syncHitPressedState();
-      handleBuildingChoice();
-      renderSelectionDice();
-      persistGame();
+      chooseBuilding(code);
     });
     setControlState(div, {
-      label: `${t(`buildings.${hit.code}`)}${opt?.sourceLabel ? t("build.viaSource", { source: opt.sourceLabel }) : ""}`,
-      disabled: !div.classList.contains("available"),
-      pressed: div.classList.contains("selected"),
+      label: `${t(`buildings.${code}`)}${choice.sourceLabel ? t("build.viaSource", { source: choice.sourceLabel }) : ""}`,
+      disabled: !choice.available,
+      pressed: choice.selected,
     });
     overlay.appendChild(div);
   });
@@ -1747,63 +1798,53 @@ function renderBuildingOverlay(options = [], disabled = false) {
 
 /**
  * Mirrors the Buildings sheet overlay (and, when relevant, the guild overlay)
- * as touch-sized buttons in the sticky action bar for narrow screens. Reuses
- * the overlay's own DOM state (`.building-hit.available/.selected`,
- * `.guild-hit.available/.selected`) rather than recomputing the rules, and
- * delegates clicks to the matching hitbox so behavior stays identical.
+ * as touch-sized buttons in the sticky action bar for narrow screens. Renders
+ * from the same choice lists as the sheet hitboxes and calls the same
+ * chooseBuilding()/chooseGuild(), so behavior stays identical.
  */
 function renderBuildingPicker() {
   const picker = document.getElementById("buildingPicker");
   if (!picker) return;
-  const overlay = document.getElementById("buildingsOverlay");
-  const availableHits = overlay ? Array.from(overlay.querySelectorAll(".building-hit.available")) : [];
-  const guildOverlayEl = document.getElementById("guildsOverlay");
-  const guildHitsAvailable = guildOverlayEl ? Array.from(guildOverlayEl.querySelectorAll(".guild-hit.available")) : [];
+  const buildings = buildingChoices.filter((choice) => choice.available);
+  const guilds = guildChoices.filter((choice) => choice.available);
   const awaitingCenterGuildType = Boolean(state.pendingCenterBuilding?.awaitingGuildType);
   clearElement(picker);
-  if (!availableHits.length && !(awaitingCenterGuildType && guildHitsAvailable.length)) {
+  pickerCount = 0;
+  if (!buildings.length && !(awaitingCenterGuildType && guilds.length)) {
     picker.hidden = true;
     syncActionBarState();
     return;
   }
   picker.hidden = false;
-  availableHits.forEach((hit) => {
-    const code = hit.dataset.code;
+  const addPick = ({ code, selected }, choose) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "building-pick";
     btn.dataset.code = code;
-    if (hit.dataset.source) btn.dataset.source = hit.dataset.source;
-    if (hit.dataset.pop) btn.dataset.pop = hit.dataset.pop;
-    const selected = hit.classList.contains("selected");
     btn.classList.toggle("selected", selected);
     btn.setAttribute("aria-pressed", selected ? "true" : "false");
-    const label = t(`buildings.${code}`);
-    if (hit.dataset.pop) {
+    btn.addEventListener("click", () => choose(code));
+    picker.appendChild(btn);
+    pickerCount++;
+    return btn;
+  };
+  buildings.forEach((choice) => {
+    const btn = addPick(choice, chooseBuilding);
+    if (choice.source) btn.dataset.source = choice.source;
+    const label = t(`buildings.${choice.code}`);
+    if (choice.popGain) {
+      btn.dataset.pop = choice.popGain;
       const pop = document.createElement("span");
       pop.className = "building-pick-pop";
-      pop.textContent = `+${hit.dataset.pop}`;
+      pop.textContent = `+${choice.popGain}`;
       btn.append(label + " ", pop);
     } else {
       btn.textContent = label;
     }
-    btn.addEventListener("click", () => hit.click());
-    picker.appendChild(btn);
   });
   if (state.buildChoice?.code === "G" || awaitingCenterGuildType) {
-    const guildHits = guildHitsAvailable;
-    guildHits.forEach((hit) => {
-      const code = hit.dataset.code;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "building-pick";
-      btn.dataset.code = code;
-      const selected = hit.classList.contains("selected");
-      btn.classList.toggle("selected", selected);
-      btn.setAttribute("aria-pressed", selected ? "true" : "false");
-      btn.textContent = guildPickLabel(code);
-      btn.addEventListener("click", () => hit.click());
-      picker.appendChild(btn);
+    guilds.forEach((choice) => {
+      addPick(choice, chooseGuild).textContent = guildPickLabel(choice.code);
     });
   }
   syncActionBarState();
@@ -2060,7 +2101,6 @@ function commitOrPendPlot(r, c, kind, code) {
     state.pendingPlot = { r, c, kind, code };
     renderBoard();
     updateActionBanner();
-    showPlotConfirmControls();
     return;
   }
   if (kind === "build") {
@@ -2078,66 +2118,16 @@ function commitOrPendPlot(r, c, kind, code) {
 function clearPendingPlot() {
   if (!state.pendingPlot) return;
   state.pendingPlot = null;
-  hidePlotConfirmControls();
-  renderBoard();
-}
-
-function pendingPlotBannerText(pending) {
-  const row = pending.r + 1;
-  const col = pending.c + 1;
-  if (pending.kind === "build") {
-    return t("confirm.pendingBuild", { building: t(`buildings.${pending.code}`), row, col });
-  }
-  if (pending.kind === "forfeit") {
-    return t("confirm.pendingForfeit", { row, col });
-  }
-  return t("confirm.pendingPopulation", { row, col });
-}
-
-// Tracks the exact banner text the confirm-step prompt set, so hidePlotConfirmControls()
-// only clears state.bannerOverride if nothing else has since overwritten it, and the
-// override that was in place before the prompt ran (e.g. 'build.noValidBuilds'), so hiding
-// the prompt restores it instead of losing it.
-let confirmPromptBannerText = null;
-let previousBannerOverride = null;
-
-function showPlotConfirmControls() {
-  if (!state.pendingPlot) return hidePlotConfirmControls();
-  if (confirmPlotBtn) confirmPlotBtn.style.display = "inline-block";
-  if (cancelPlotBtn) {
-    cancelPlotBtn.style.display = "inline-block";
-    cancelPlotBtn.textContent =
-      state.pendingPlot.kind === "population" ? t("confirm.changeSquare") : t("confirm.changePlot");
-  }
-  const text = pendingPlotBannerText(state.pendingPlot);
-  // Only capture the "previous" override the first time the prompt shows (i.e. it
-  // isn't already showing its own text), so repeated re-renders of the same prompt
-  // don't clobber the saved value with the prompt's own text.
-  if (state.bannerOverride !== confirmPromptBannerText) {
-    previousBannerOverride = state.bannerOverride ?? null;
-  }
-  state.bannerOverride = text;
-  confirmPromptBannerText = text;
   updateActionBanner();
-  syncActionBarState();
-}
-
-function hidePlotConfirmControls() {
-  if (confirmPlotBtn) confirmPlotBtn.style.display = "none";
-  if (cancelPlotBtn) cancelPlotBtn.style.display = "none";
-  if (confirmPromptBannerText && state.bannerOverride === confirmPromptBannerText) {
-    state.bannerOverride = previousBannerOverride;
-  }
-  confirmPromptBannerText = null;
-  previousBannerOverride = null;
-  syncActionBarState();
+  renderBoard();
 }
 
 function confirmPendingPlot() {
   const pending = state.pendingPlot;
   if (!pending) return;
   state.pendingPlot = null;
-  hidePlotConfirmControls();
+  syncPlotConfirmControls();
+  syncActionBarState();
   if (pending.kind === "build") {
     placeBuilding(pending.r, pending.c, pending.code);
   } else if (pending.kind === "forfeit") {
@@ -2150,7 +2140,6 @@ function confirmPendingPlot() {
 function cancelPendingPlot() {
   if (!state.pendingPlot) return;
   state.pendingPlot = null;
-  hidePlotConfirmControls();
   renderBoard();
   updateActionBanner();
   persistGame();
@@ -2619,7 +2608,7 @@ function enterActivationMode() {
   advanceTurnTrack();
   startActivationState(state);
   autoForfeitUnfillable(false);
-  if (finishActivationBtn) finishActivationBtn.style.display = "block";
+  if (finishActivationBtn) setControlDisplay(finishActivationBtn, "finishActivation", "block");
   renderBuildingOverlay([], true);
   renderGuildOverlay([]);
   renderBoard();
@@ -2637,7 +2626,7 @@ function finishActivation() {
   state.finalScore = scoreResult.total;
   clearUndoStack();
   state.activationSelection = { pop: null };
-  if (finishActivationBtn) finishActivationBtn.style.display = "none";
+  if (finishActivationBtn) setControlDisplay(finishActivationBtn, "finishActivation", "none");
   if (newGameBtn) newGameBtn.style.display = "inline-block";
   renderBoard();
   highlightLocations();
@@ -2761,9 +2750,7 @@ function canUndo() {
 // last placement and the next roll the main row is hidden, so the prompt offers it instead.
 function updateUndoButton() {
   if (!undoBtn) return;
-  const hasInlineUndo = Boolean(actionBannerEl?.querySelector('.btn-inline-action[data-target="undoBtn"]'));
-  const show = canUndo() && !hasInlineUndo;
-  (undoBtn.closest(".undo-btn-wrap") || undoBtn).style.display = show ? "inline-flex" : "none";
+  (undoBtn.closest(".undo-btn-wrap") || undoBtn).style.display = currentActionBarView().undo ? "inline-flex" : "none";
 }
 
 function undoLastPlacement() {
@@ -2865,7 +2852,7 @@ function restoreStateAndRefresh(saved) {
     resumedGuildTypes = guildTypes.filter((gt) => !builtGuildTypes(state.board).has(gt));
   }
   renderGuildOverlay(resumedGuildTypes);
-  if (finishActivationBtn) finishActivationBtn.style.display = state.activationMode ? "block" : "none";
+  if (finishActivationBtn) setControlDisplay(finishActivationBtn, "finishActivation", state.activationMode ? "block" : "none");
   if (newGameBtn) newGameBtn.style.display = "none";
   updateTurnStatusChip();
   refreshDiceVisibility();
@@ -3268,7 +3255,7 @@ function renderChallengeCards() {
 
 function handleBuildingChoice() {
   clearPendingPlot();
-  const selected = document.querySelector(".building-hit.selected");
+  const selected = buildingChoices.find((choice) => choice.selected);
   const hasLockedLocation = Array.isArray(state.lockedLocationDice) && state.lockedLocationDice.length === 2;
   const diceLockedForBuild = state.diceLocked;
   const hasLocationReady = hasLockedLocation || state.locationSelection.length === 2;
@@ -3283,9 +3270,8 @@ function handleBuildingChoice() {
     updateActionBanner();
     return;
   }
-  const code = selected.dataset.code;
-  const source = selected.dataset.source;
-  const popGain = Number(selected.dataset.pop || 0);
+  const { code, source } = selected;
+  const popGain = Number(selected.popGain || 0);
   state.buildChoice = { code, source, popGain };
   if (code === "G") {
     const available = guildTypes.filter((gt) => !builtGuildTypes(state.board).has(gt));
@@ -3335,50 +3321,37 @@ function renderGuildOverlay(available = []) {
   const focusToken = captureFocus(overlay);
   clearElement(overlay);
   const availableSet = new Set(available);
-  guildHitboxes.forEach((hit) => {
-    const div = document.createElement("div");
+  guildChoices = guildHitboxes.map((hit) => ({
+    code: hit.code,
+    row: hit.row,
+    col: hit.col,
+    available:
+      !locked && availableSet.has(hit.code) && (centerBuildingActive || !builtGuildTypes(state.board).has(hit.code)),
+    selected: state.selectedGuildType === hit.code,
+    el: document.createElement("div"),
+  }));
+  guildChoices.forEach((choice) => {
+    const { el: div, code } = choice;
     div.className = "guild-hit";
-    div.dataset.code = hit.code;
-    div.style.gridColumn = hit.col;
-    div.style.gridRow = hit.row;
-    if (!locked && availableSet.has(hit.code) && (centerBuildingActive || !builtGuildTypes(state.board).has(hit.code))) {
-      div.classList.add("available");
-    } else {
-      div.classList.add("disabled");
-    }
-    if (state.selectedGuildType === hit.code) {
+    div.dataset.code = code;
+    div.style.gridColumn = choice.col;
+    div.style.gridRow = choice.row;
+    div.classList.add(choice.available ? "available" : "disabled");
+    if (choice.selected) {
       div.classList.add("selected");
     }
     {
-      const tooltipOptions = { context: "sheet", guildLabel: hit.code, buildingOverrides: activeChallenge()?.rules?.buildingOverrides };
+      const tooltipOptions = { context: "sheet", guildLabel: code, buildingOverrides: activeChallenge()?.rules?.buildingOverrides };
       setPopover(div, buildingTooltip("G", tooltipOptions), {
         tap: false,
         render: (container) => renderBuildingTooltip(container, "G", tooltipOptions),
       });
     }
-    div.onclick = () => {
-      if (locked || !div.classList.contains("available")) return;
-      if (centerBuildingActive) {
-        placeCenterBuilding("G", hit.code);
-        return;
-      }
-      const oldType = state.selectedGuildType;
-      document.querySelectorAll(".guild-hit.selected").forEach((el) => el.classList.remove("selected"));
-      div.classList.add("selected");
-      syncHitPressedState();
-      state.selectedGuildType = hit.code;
-      if (oldType !== hit.code) {
-        clearPendingPlot();
-      }
-      renderBuildingPicker();
-      updateActionBanner();
-      guideToStep("plot:G:" + hit.code, () => document.querySelector(".cell.highlight"));
-      persistGame();
-    };
+    div.onclick = () => chooseGuild(code);
     setControlState(div, {
-      label: guildPickLabel(hit.code),
-      disabled: !div.classList.contains("available"),
-      pressed: div.classList.contains("selected"),
+      label: guildPickLabel(code),
+      disabled: !choice.available,
+      pressed: choice.selected,
     });
     overlay.appendChild(div);
   });
@@ -3470,7 +3443,6 @@ function onPopulationNodeClickImpl(nr, nc) {
     state.pendingPlot = { r: nr, c: nc, kind: "population" };
     renderBoard();
     updateActionBanner();
-    showPlotConfirmControls();
     return;
   }
   doPlacePopulationNode(nr, nc);
@@ -3516,50 +3488,51 @@ function updateActionBanner() {
   syncActionBarState();
 }
 
-// Confirm/Change plot buttons are normally shown/hidden via showPlotConfirmControls()/
-// hidePlotConfirmControls(), but some reset paths (e.g. resetTurnState(), called from a new
-// roll or a new game) clear state.pendingPlot directly without going through either, which
-// would otherwise leave the buttons stuck visible. Derive their visibility here, from
-// updateActionBanner() (part of every render path), so any reset path hides them.
+function currentActionBarView() {
+  return actionBarView({
+    state,
+    inlineActions: currentInlineActions(),
+    canUndo: canUndo(),
+    pickerCount,
+    stepperVisible,
+    compact: isCompactLayout(),
+  });
+}
+
+// Writes the Confirm/Change plot buttons from state. Runs on every banner render, so reset
+// paths that clear state.pendingPlot directly (new roll, new game) hide them too.
 function syncPlotConfirmControls() {
-  if (state.pendingPlot) return;
-  if (confirmPlotBtn && confirmPlotBtn.style.display !== "none") confirmPlotBtn.style.display = "none";
-  if (cancelPlotBtn && cancelPlotBtn.style.display !== "none") cancelPlotBtn.style.display = "none";
+  const display = currentActionBarView().confirm ? "inline-block" : "none";
+  if (confirmPlotBtn) confirmPlotBtn.style.display = display;
+  if (cancelPlotBtn) {
+    cancelPlotBtn.style.display = display;
+    if (state.pendingPlot) {
+      cancelPlotBtn.textContent =
+        state.pendingPlot.kind === "population" ? t("confirm.changeSquare") : t("confirm.changePlot");
+    }
+  }
 }
 
 /**
- * Replaces the old `:has()`-based CSS rules that derived the aux drawer's
- * open/closed state and the pre-roll / inline-twin-hiding states from inline
- * styles and attributes (`.action-bar-aux:has(> #confirmPlotBtn:not([style*=
- * "display: none"]))`, etc.) - WebKit (iOS Chrome/Safari) doesn't reliably
- * re-evaluate `:has()` after inline style/attribute mutations, which left the
- * aux drawer looking like an empty tab, and the building picker invisible
- * even when `renderBuildingPicker()` had populated it. Sets JS-managed
- * classes instead; call after any change that affects these states.
+ * Sets the classes for the aux drawer's open/closed state and the pre-roll /
+ * inline-twin-hiding states (see actionBarView()). Classes rather than `:has()`
+ * rules because WebKit (iOS Chrome/Safari) doesn't reliably re-evaluate `:has()`
+ * after inline style/attribute mutations. Call after any change that affects them.
  */
 function syncActionBarState() {
   if (!actionBarEl) return;
-  const confirmVisible = Boolean(confirmPlotBtn && confirmPlotBtn.style.display !== "none");
-  const pickerVisible = Boolean(buildingPickerEl && !buildingPickerEl.hidden && isCompactLayout());
-  const stepperVisible = Boolean(influenceStepper && !influenceStepper.hidden);
-  const hasInlineRoll = Boolean(actionBannerEl?.querySelector('.btn-inline-action[data-target="rollBtn"]'));
-  const hasInlineFinish = Boolean(
-    actionBannerEl?.querySelector('.btn-inline-action[data-target="finishActivation"]'),
-  );
-  const hasDiceBadge = Boolean(diceView?.querySelector(".die-badge"));
-  const preRoll = hasInlineRoll && !hasDiceBadge;
+  const view = currentActionBarView();
   // Every bar sync also refreshes the Undo button, so it appears as soon as undo becomes
   // possible (e.g. once a dice animation that was blocking it has finished).
   updateUndoButton();
 
   if (actionBarAuxEl) {
-    const isOpen = confirmVisible || pickerVisible || stepperVisible;
-    actionBarAuxEl.classList.toggle("is-open", isOpen);
-    actionBarAuxEl.classList.toggle("has-confirm", confirmVisible);
+    actionBarAuxEl.classList.toggle("is-open", view.auxOpen);
+    actionBarAuxEl.classList.toggle("has-confirm", view.confirm);
   }
-  actionBarEl.classList.toggle("is-pre-roll", preRoll);
-  actionBarEl.classList.toggle("has-inline-roll", hasInlineRoll);
-  actionBarEl.classList.toggle("has-inline-finish", hasInlineFinish);
+  actionBarEl.classList.toggle("is-pre-roll", view.preRoll);
+  actionBarEl.classList.toggle("has-inline-roll", view.inlineRoll);
+  actionBarEl.classList.toggle("has-inline-finish", view.inlineFinish);
 }
 
 function updateSwapButton() {
@@ -4008,11 +3981,7 @@ function onDieClick(idx) {
 // state and log messages) and just re-renders from the existing state — used when
 // refreshing the UI for a locale switch, which must not alter game state.
 function updateDiceAssignments(renderOnly = false) {
-  if (renderOnly) {
-    if (state.pendingPlot) {
-      showPlotConfirmControls();
-    }
-  } else {
+  if (!renderOnly) {
     clearPendingPlot();
   }
   if (!state.dice || !state.dice.length) {
