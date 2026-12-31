@@ -3296,6 +3296,12 @@ button.has-popover:not(:disabled) {
     max-height: calc(100dvh - 64px);
   }
 
+  /* Two columns so every entry fits without scrolling. */
+  .top-menu.is-open {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+  }
+
   /* Save vertical space in the challenge picker so the Start button is
      reachable without scrolling the dialog in short-landscape viewports. */
   #challengePicker p[data-i18n="challenges.picker.description"] {
