@@ -69,3 +69,29 @@ export function loadGame(storage = defaultStorage()) {
     return null;
   }
 }
+
+// Saves the game in progress on request; inactive until a game has been started.
+export function createGameSaver({ getState, isBlocked, storage }) {
+  let hasStartedAnyGame = false;
+  const clear = () => clearSavedGame(storage);
+  return {
+    start() {
+      hasStartedAnyGame = true;
+    },
+    stop() {
+      hasStartedAnyGame = false;
+    },
+    started: () => hasStartedAnyGame,
+    // Skipped while blocked; the save is dropped once the game has ended.
+    persist() {
+      if (!hasStartedAnyGame || isBlocked()) return;
+      const state = getState();
+      if (state.finalScore != null) {
+        clear();
+        return;
+      }
+      saveGame(state, storage);
+    },
+    clear,
+  };
+}

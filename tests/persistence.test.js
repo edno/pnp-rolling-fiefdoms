@@ -8,6 +8,7 @@ import {
   saveGame,
   loadGame,
   clearSavedGame,
+  createGameSaver,
 } from "../app/persistence.js";
 
 function boardedState() {
@@ -92,5 +93,59 @@ describe("persistence", () => {
     storage.setItem(SAVE_KEY, "{oops");
     expect(loadGame(storage)).toBeNull();
     expect(storage.getItem(SAVE_KEY)).toBeNull();
+  });
+});
+
+describe("game saver", () => {
+  function setup(storage = fakeStorage()) {
+    const state = boardedState();
+    const flags = { blocked: false };
+    const saver = createGameSaver({ getState: () => state, isBlocked: () => flags.blocked, storage });
+    return { state, flags, storage, saver };
+  }
+
+  it("does nothing before start or after stop", () => {
+    const { storage, saver } = setup();
+    saver.persist();
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+    saver.start();
+    expect(saver.started()).toBe(true);
+    saver.stop();
+    saver.persist();
+    expect(saver.started()).toBe(false);
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+  });
+
+  it("saves once started, unless blocked", () => {
+    const { flags, storage, saver } = setup();
+    saver.start();
+    flags.blocked = true;
+    saver.persist();
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+    flags.blocked = false;
+    saver.persist();
+    expect(loadGame(storage).board[1][2].building).toBe("F");
+  });
+
+  it("clears the save once the game has finished, and on request", () => {
+    const { state, storage, saver } = setup();
+    saver.start();
+    saver.persist();
+    state.finalScore = 12;
+    saver.persist();
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+    state.finalScore = null;
+    saver.persist();
+    saver.clear();
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+  });
+
+  it("never throws on a failing storage", () => {
+    const { state, saver } = setup(throwingStorage);
+    saver.start();
+    expect(() => saver.persist()).not.toThrow();
+    state.finalScore = 3;
+    expect(() => saver.persist()).not.toThrow();
+    expect(() => saver.clear()).not.toThrow();
   });
 });
