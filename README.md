@@ -34,6 +34,8 @@ npm run serve # http://localhost:4173
 npm run build # outputs dist/ for deployment
 ```
 
+Node.js 22.13 or later is required. `.nvmrc` selects Node 24, the version CI uses.
+
 - `npm run serve -- --dist` serves the built bundle instead of source files.
 - `npm run clean` removes the `dist/` folder when you need a fresh build.
 

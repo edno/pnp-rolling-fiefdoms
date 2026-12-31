@@ -20,7 +20,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
-    "html-minifier-terser": "^7.2.0",
+    "html-minifier": "^5.7.0",
     "husky": "^9.1.7",
     "jsdom": "^31.3.0",
     "sharp": "^0.35.6",
@@ -29,5 +29,16 @@
   },
   "dependencies": {
     "brotli": "^2.2.0"
+  },
+  "overrides": {
+    "svgo": {
+      "css-select": {
+        ".": "^7.0.0",
+        "css-what": "^8.1.0",
+        "domutils": "^4.1.0"
+      },
+      "css-what": "^8.1.0",
+      "domutils": "^4.1.0"
+    }
   }
 }

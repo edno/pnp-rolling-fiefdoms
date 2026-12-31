@@ -6,6 +6,7 @@
    - Connect your GitHub repository
    - Build command: `npm run build`
    - Build output directory: `dist`
+   - The build needs Node.js 22.13 or later. `.nvmrc` pins 24; if a `NODE_VERSION` variable is set in the Pages project, it must also be 22.13 or later.
    - **Note**: Brotli pre-compression is disabled by default. Cloudflare handles compression automatically.
 
 ## Performance Optimization

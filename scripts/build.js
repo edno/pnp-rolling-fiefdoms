@@ -2,7 +2,6 @@
 const path = require("node:path");
 const { mkdir, rm, cp, readFile, writeFile, readdir, stat } = require("node:fs/promises");
 const { build } = require("esbuild");
-const { minify: minifyHtml } = require("html-minifier-terser");
 const brotli = require("brotli");
 const sharp = require("sharp");
 const { optimize } = require("svgo");
@@ -243,6 +242,7 @@ async function cleanupUnnecessaryFiles(dirPath) {
 }
 
 async function minifyHtmlFiles(dirPath) {
+  const { minify: minifyHtml } = await import("html-minifier");
   const entries = await readdir(dirPath, { withFileTypes: true });
   for (const entry of entries) {
     const fullPath = path.join(dirPath, entry.name);
