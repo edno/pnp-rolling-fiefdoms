@@ -140,6 +140,9 @@ export default {
     howToPlayStep4Label: "Construire",
     howToPlayStep4Text:
       "Additionnez les deux dés pour un bâtiment plus grand, ou séparez un dé pour construire et l'autre pour ajouter de la Population sur une case adjacente.",
+    howToPlaySoloLabel: "En solo",
+    howToPlaySoloText:
+      "Les tours alternent entre le Régent et le Destin, en commençant par le Régent. Lors d'un tour du Régent, vous lancez et groupez les dés vous-même, comme ci-dessus. Lors d'un tour du Destin, vous lancez aussi les dés, mais les paires sont imposées\u00a0: les deux dés bleus Rose des Vents ensemble et les deux dés crème Événement ensemble. Si aucune Rose des Vents ni aucun X n'apparaît, vous pouvez échanger la paire de Coordonnées et celle de Construction.",
     howToPlayOutro:
       "Une fois toutes les parcelles remplies, assignez des ouvriers pour activer vos bâtiments et comptez vos Points de Réputation pour voir quel fief prospère le plus.",
     howToPlayDiagramAlt:
