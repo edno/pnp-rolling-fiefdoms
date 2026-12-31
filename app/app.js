@@ -1145,11 +1145,10 @@ function formatDiceLabelsInMessage(message) {
   });
 }
 
-// Timers of the running roll animation, its banner message, and whether its visual part
-// (the dice-rolling class) has started.
+// Timers of the running roll animation, and whether its visual part (the dice-rolling
+// class) has started.
 let diceAnimDelayTimeout = null;
 let diceAnimTimeout = null;
-let diceAnimMessage = null;
 let diceAnimStarted = false;
 
 // Stops a roll animation so its timers cannot touch a later state. Safe to call at any
@@ -1160,8 +1159,6 @@ function cancelDiceAnimation() {
   diceAnimStarted = false;
   state.diceRolling = false;
   diceView?.classList.remove("dice-rolling");
-  if (diceAnimMessage !== null && state.bannerOverride === diceAnimMessage) state.bannerOverride = null;
-  diceAnimMessage = null;
 }
 
 function triggerDiceAnimation() {
@@ -1171,16 +1168,9 @@ function triggerDiceAnimation() {
   const isTest = typeof window !== "undefined" && window.__RF_ENABLE_TEST_HOOKS__;
   const startDelay = isTest ? 0 : 500;
 
-  // Set the "Rolling the dice" banner override immediately so it's already in place by
-  // the time rollDice() calls updateActionBanner() at the end - otherwise the banner
-  // briefly shows the next phase's hint (e.g. "Select a building...") until the delayed
-  // animation start below catches up.
-  const rollingMsg = t("turn.rollingDice");
-  state.bannerOverride = rollingMsg;
-  diceAnimMessage = rollingMsg;
   // Input and undo are blocked from the click on; only the visuals wait for the delay.
+  // The banner derives "Rolling dice..." from this flag once rollDice() renders it.
   state.diceRolling = true;
-  updateActionBanner();
 
   const startAnimation = () => {
     diceAnimStarted = true;

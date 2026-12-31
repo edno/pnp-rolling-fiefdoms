@@ -2609,7 +2609,7 @@ describe("dice roll animation timers (jsdom)", () => {
     vi.advanceTimersByTime(START_DELAY + ANIMATION);
     expect(state.diceRolling).toBe(false);
     expect(rolling()).toBe(false);
-    expect(banner()).not.toContain("Rolling the dice");
+    expect(banner()).not.toContain("Rolling dice");
     expect(saved().dice).toHaveLength(4);
   });
 
@@ -2624,7 +2624,7 @@ describe("dice roll animation timers (jsdom)", () => {
     expect(state.diceRolling).toBe(false);
     expect(rolling()).toBe(false);
     const text = banner();
-    expect(text).not.toContain("Rolling the dice");
+    expect(text).not.toContain("Rolling dice");
     // The old roll's delayed start must not fire.
     vi.advanceTimersByTime(START_DELAY);
     expect(state.diceRolling).toBe(false);
@@ -2633,6 +2633,83 @@ describe("dice roll animation timers (jsdom)", () => {
     expect(state.diceRolling).toBe(false);
     expect(rolling()).toBe(false);
     expect(banner()).toBe(text);
+  });
+
+  it("shows the rolling message until the animation ends, then the prompt", async () => {
+    await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
+    clickRoll();
+    expect(banner()).toBe("Rolling dice...");
+    vi.advanceTimersByTime(START_DELAY + ANIMATION - 1);
+    expect(banner()).toBe("Rolling dice...");
+    vi.advanceTimersByTime(1);
+    expect(banner()).not.toBe("");
+    expect(banner()).not.toContain("Rolling dice");
+  });
+
+  it("switches the rolling message with the language", async () => {
+    const hooks = await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
+    const { setLocale } = await import("../app/i18n.js");
+    clickRoll();
+    setLocale("fr");
+    hooks.updateDiceAssignments();
+    expect(banner()).toBe("Lancer des dés...");
+    vi.runAllTimers();
+    expect(banner()).not.toContain("Lancer des dés");
+    setLocale("en");
+  });
+
+  it("drops the rolling message when a save is restored mid-roll", async () => {
+    const hooks = await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
+    clickRoll();
+    hooks.resumeGame(saved());
+    const text = banner();
+    expect(hooks.state.diceRolling).toBe(false);
+    expect(text).not.toContain("Rolling dice");
+    vi.runAllTimers();
+    expect(banner()).toBe(text);
+  });
+
+  it("keeps the forfeit, Confirm and Roll/Undo prompts during a pestilence roll", async () => {
+    const hooks = await setupTimedRoll(pestilence);
+    const { setConfirmStepOverride } = await import("../app/confirm-step.js");
+    setConfirmStepOverride(true);
+    try {
+      clickRoll();
+      const forfeit = banner();
+      expect(forfeit).not.toContain("Rolling dice");
+      cell(0, 0).click();
+      const confirm = banner();
+      expect(confirm).not.toBe(forfeit);
+      expect(confirm).not.toContain("Rolling dice");
+      hooks.confirmPendingPlot();
+      expect(hooks.state.diceRolling).toBe(true);
+      expect(banner()).toContain("Roll Dice");
+      expect(banner()).not.toContain("Rolling dice");
+    } finally {
+      setConfirmStepOverride(null);
+    }
+  });
+
+  it("keeps the building prompt when one is chosen mid-roll", async () => {
+    const hooks = await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
+    clickRoll();
+    const { state, TURN_PHASE } = hooks;
+    const prompt = (changes, phase = TURN_PHASE.BUILDING) => hooks.actionMessage({ ...state, ...changes }, null, phase);
+    expect(prompt({})).toBe("Rolling dice...");
+    expect(prompt({ buildChoice: "C" })).not.toBe("Rolling dice...");
+  });
+
+  it("does not replace prompts the player must act on", async () => {
+    const hooks = await setupTimedRoll({ numbered: [1, 2], x: [3, 4] });
+    clickRoll();
+    const { state, TURN_PHASE } = hooks;
+    const prompt = (phase, changes = {}) => hooks.actionMessage({ ...state, ...changes }, null, phase);
+    for (const phase of [TURN_PHASE.FORFEIT, TURN_PHASE.PESTILENCE, TURN_PHASE.BARRICADE, TURN_PHASE.CENTER_BUILDING, TURN_PHASE.ACTIVATION, TURN_PHASE.AWAIT_ROLL]) {
+      expect(prompt(phase), phase).not.toBe("Rolling dice...");
+    }
+    expect(prompt(TURN_PHASE.POPULATION, { pendingPopulation: { remaining: 1 } })).not.toBe("Rolling dice...");
+    expect(prompt(TURN_PHASE.BUILDING, { bannerOverride: "CUSTOM" })).toBe("CUSTOM");
+    expect(prompt(TURN_PHASE.SPLITTING, { dice: [] })).not.toBe("Rolling dice...");
   });
 
   it("gives a second roll its full animation", async () => {
@@ -2736,7 +2813,7 @@ describe("pending plot prompt is derived from state (jsdom)", () => {
     (await import("../app/confirm-step.js")).setConfirmStepOverride(null);
   });
 
-  // Pestilence roll on touch: the plot is tapped while the roll animation message is the override.
+  // Pestilence roll on touch: the plot is tapped while the roll animation is running.
   async function pendDuringRoll() {
     await setupApp({ enableHooks: true, numbered: [3, 3], x: ["X", "X"] });
     const hooks = window.__rfTestHooks;

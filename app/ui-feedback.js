@@ -202,6 +202,13 @@ export function actionMessage(state, currentPhase, options = {}) {
     return t("hints.pressRollToStart", { rollBtn });
   }
 
+  // While the dice still move, hold back the split/choose-building prompt. Prompts for
+  // something the player must or already can do (all above, or a chosen building) stay.
+  const awaitingChoice = phase === TURN_PHASE.SPLITTING || (phase === TURN_PHASE.BUILDING && !state.buildChoice);
+  if (state.diceRolling && state.dice?.length && awaitingChoice) {
+    return t("turn.rollingDice");
+  }
+
   if (phase === TURN_PHASE.SPLITTING) {
     if (state.locationSelection.length < 2 && !(state.diceLocked && state.lockedLocationDice?.length === 2)) {
       if ((state.forcedLocationDice || []).length) {
