@@ -1,10 +1,10 @@
 const { createHash } = require("node:crypto");
 
-const SCRIPT_TAG = /<script\b[^>]*>/g;
-const LINK_TAG = /<link\b[^>]*>/g;
+const SCRIPT_TAG = /<script\b[^>]*>/gi;
+const LINK_TAG = /<link\b[^>]*>/gi;
 
 function getAttr(tag, name) {
-  return tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+  return tag.match(new RegExp(`\\s${name}="([^"]*)"`, "i"))?.[1];
 }
 
 // Path of a same-origin URL without query/hash, or null for cross-origin ones.
@@ -13,8 +13,8 @@ function localPath(url) {
   return url.split(/[?#]/)[0].replace(/^(\.?\/)+/, "");
 }
 
-const isModuleScript = (tag) => getAttr(tag, "type") === "module";
-const isModulePreload = (tag) => getAttr(tag, "rel") === "modulepreload";
+const isModuleScript = (tag) => getAttr(tag, "type")?.toLowerCase() === "module";
+const isModulePreload = (tag) => getAttr(tag, "rel")?.toLowerCase() === "modulepreload";
 
 // Throws if a same-origin modulepreload link lacks integrity, or differs from
 // the integrity of the module script loading the same file.

@@ -33,6 +33,18 @@ describe("build SRI patching", () => {
     expect(html).toBe(`<link rel="modulepreload" href="app/other.js?v=2" integrity="${integrity("app/other.js")}"/>`);
   });
 
+  it("matches uppercase tags and attributes", async () => {
+    const html = await addIntegrity(
+      '<SCRIPT TYPE="module" SRC="app/app.js"></SCRIPT><LINK REL="modulepreload" HREF="app/app.js">',
+      readFile,
+    );
+    const value = integrity("app/app.js");
+    expect(html).toBe(
+      `<SCRIPT TYPE="module" SRC="app/app.js" integrity="${value}"></SCRIPT>` +
+        `<LINK REL="modulepreload" HREF="app/app.js" integrity="${value}">`,
+    );
+  });
+
   it("leaves cross-origin preloads alone", async () => {
     const tag = '<link rel="modulepreload" href="https://example.com/a.js">';
     expect(await addIntegrity(tag, readFile)).toBe(tag);
