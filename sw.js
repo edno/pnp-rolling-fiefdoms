@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.84";
+const CACHE_VERSION = "v1.85";
 const CACHE_NAME = `rf-cache-${CACHE_VERSION}`;
 // APP_VERSION also gates the HTTP cache: public/_headers serves app.js/CSS as
 // `immutable` for a year, so the `?v=` token here MUST match the `?v=` query
@@ -106,8 +106,16 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
         return fetch(event.request)
           .then((resp) => {
-            const copy = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+            // Only full successful responses: errors would be served until the next cache
+            // version, and cache.put rejects 206 partial responses. A missing asset comes back as
+            // the host's single-page fallback (200 text/html), so HTML is not cached either.
+            const type = (resp.headers.get("content-type") || "").toLowerCase();
+            if (resp.status === 200 && !type.startsWith("text/html")) {
+              const copy = resp.clone();
+              event.waitUntil(
+                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {}),
+              );
+            }
             return resp;
           })
           .catch(() => caches.match(event.request));
